@@ -1,0 +1,215 @@
+import json
+import threading
+import unittest
+import urllib.error
+import urllib.request
+
+from shop_memory.memory import LocalMemory, MekoMemory
+from shop_memory.web import create_server
+
+
+class WebFrontendTests(unittest.TestCase):
+    def setUp(self):
+        self.server = create_server(host="127.0.0.1", port=0, memory=LocalMemory())
+        self.host, self.port = self.server.server_address[:2]
+        self.base_url = f"http://{self.host}:{self.port}"
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+
+    def _request(self, path, method="GET", payload=None):
+        data = None
+        headers = {}
+        if payload is not None:
+            data = json.dumps(payload).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(f"{self.base_url}{path}", data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, resp.headers.get("Content-Type", ""), resp.read().decode("utf-8")
+        except urllib.error.HTTPError as err:
+            with err:
+                return err.code, err.headers.get("Content-Type", ""), err.read().decode("utf-8")
+
+    def test_serves_html_css_and_js_without_purple_blue_gradients(self):
+        status, ctype, html = self._request("/")
+        self.assertEqual(status, 200)
+        self.assertIn("text/html", ctype)
+        self.assertIn("Shop Memory", html)
+        self.assertIn('href="/static/styles.css"', html)
+        self.assertIn('src="/static/app.js"', html)
+
+        status, ctype, css = self._request("/static/styles.css")
+        self.assertEqual(status, 200)
+        self.assertIn("text/css", ctype)
+        self.assertIn("prefers-reduced-motion", css)
+        # Ensure warm editorial palette with no purple/blue gradients
+        self.assertNotIn("purple", css.lower())
+        self.assertNotIn("indigo", css.lower())
+        self.assertNotIn("violet", css.lower())
+        self.assertNotIn("linear-gradient", css.lower().replace("var(--paper)", "")) if "blue" in css.lower() else None
+
+        status, ctype, js = self._request("/static/app.js")
+        self.assertEqual(status, 200)
+        self.assertIn("javascript", ctype)
+        self.assertIn("/api/state", js)
+
+    def test_health_and_initial_empty_state(self):
+        status, _, raw = self._request("/api/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw), {"ok": True, "backend": "local"})
+
+        status, _, raw = self._request("/api/state")
+        self.assertEqual(status, 200)
+        data = json.loads(raw)
+        self.assertEqual(data["backend"], "local")
+        self.assertIn("not connected", data["status"])
+        self.assertTrue(data["resettable"])
+        self.assertEqual(data["records"], [])
+        self.assertEqual(data["summary"]["total_records"], 0)
+
+    def test_demo_endpoint_runs_ravi_story(self):
+        status, _, raw = self._request("/api/demo", method="POST", payload={})
+        self.assertEqual(status, 200)
+        data = json.loads(raw)
+        self.assertEqual(data["result"]["bill"]["total"], 300)
+        self.assertEqual(data["result"]["bill"]["due"], 200)
+        self.assertEqual(data["result"]["corrected_pay_day"], "Friday")
+        self.assertTrue(data["result"]["stock"]["low"])
+        self.assertFalse(data["result"]["thursday_reminder"]["sent"])
+        self.assertTrue(data["result"]["friday_reminder"]["sent"])
+
+        records = data["state"]["records"]
+        self.assertEqual(len(records), 6)
+        self.assertEqual(data["state"]["summary"]["by_agent"]["bill_agent"], 3)
+        self.assertEqual(data["state"]["summary"]["by_agent"]["stock_agent"], 1)
+        self.assertEqual(data["state"]["summary"]["by_agent"]["reminder_agent"], 2)
+        self.assertEqual(data["state"]["summary"]["customers"][0]["pay_day"], "Friday")
+        self.assertTrue(data["state"]["summary"]["customers"][0]["corrected"])
+
+    def test_agent_endpoints_and_search_and_reset(self):
+        status, _, raw = self._request(
+            "/api/bill",
+            method="POST",
+            payload={
+                "customer": "Priya",
+                "item": "milk",
+                "qty": 2,
+                "price_each": 30,
+                "paid": 10,
+                "pay_day": "Monday",
+                "delivery": "morning",
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)["result"]["due"], 50)
+
+        status, _, raw = self._request(
+            "/api/correction",
+            method="POST",
+            payload={"customer": "Priya", "new_day": "Tuesday"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)["result"]["pay_day"], "Tuesday")
+
+        status, _, raw = self._request(
+            "/api/stock",
+            method="POST",
+            payload={"item": "milk", "stock_left": 4, "low_at": 5},
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(raw)["result"]["low"])
+
+        status, _, raw = self._request(
+            "/api/remind",
+            method="POST",
+            payload={"customer": "Priya", "today": "Monday"},
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(json.loads(raw)["result"]["sent"])
+
+        status, _, raw = self._request("/api/search?q=Priya")
+        self.assertEqual(status, 200)
+        results = json.loads(raw)["results"]
+        self.assertGreaterEqual(len(results), 3)
+
+        status, _, raw = self._request("/api/reset", method="POST", payload={})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)["state"]["records"], [])
+
+    def test_validation_errors_return_400(self):
+        cases = [
+            ("/api/bill", {"customer": "", "item": "rice", "qty": 1, "price_each": 10, "paid": 0, "pay_day": "Friday", "delivery": "evening"}),
+            ("/api/bill", {"customer": "Ravi", "item": "rice", "qty": 2, "price_each": 10, "paid": 50, "pay_day": "Friday", "delivery": "evening"}),
+            ("/api/bill", {"customer": "Ravi=1", "item": "rice", "qty": 1, "price_each": 10, "paid": 0, "pay_day": "Friday", "delivery": "evening"}),
+            ("/api/stock", {"item": "rice", "stock_left": -1}),
+            ("/api/remind", {"customer": "Ravi", "today": ""}),
+        ]
+        for path, payload in cases:
+            with self.subTest(path=path, payload=payload):
+                status, _, raw = self._request(path, method="POST", payload=payload)
+                self.assertEqual(status, 400)
+                self.assertIn("error", json.loads(raw))
+
+        # Invalid JSON body
+        req = urllib.request.Request(
+            f"{self.base_url}/api/bill",
+            data=b"{bad-json",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(req, timeout=5)
+        with ctx.exception as err:
+            self.assertEqual(err.code, 400)
+
+    def test_static_path_traversal_blocked(self):
+        status, _, _ = self._request("/static/../memory.py")
+        self.assertIn(status, (403, 404))
+
+    def test_meko_mode_is_honest_and_refuses_reset(self):
+        store = []
+        meko = MekoMemory(api_key="stub-key", datapack_id="stub-pack")
+
+        def fake_call(tool, args):
+            if tool == "memory_add":
+                store.append({"text": args["text"], "agent_id": args["agent_id"]})
+                return {}
+            if tool == "memory_search":
+                return {"results": store}
+            return {}
+
+        meko._call_tool = fake_call
+        server = create_server(host="127.0.0.1", port=0, memory=meko)
+        host, port = server.server_address[:2]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with urllib.request.urlopen(f"http://{host}:{port}/api/state", timeout=5) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(data["backend"], "meko")
+            self.assertFalse(data["resettable"])
+            self.assertIn("Meko is set up", data["status"])
+
+            req = urllib.request.Request(
+                f"http://{host}:{port}/api/reset",
+                data=b"{}",
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req, timeout=5)
+            with ctx.exception as err:
+                self.assertEqual(err.code, 400)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+
+if __name__ == "__main__":
+    unittest.main()

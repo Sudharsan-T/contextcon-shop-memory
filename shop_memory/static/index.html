@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Shop Memory — Shared Agent Ledger</title>
+    <meta
+      name="description"
+      content="Interactive local web interface for Shop Memory: BillAgent, StockAgent, and ReminderAgent coordinating through one shared memory store."
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='2' width='20' height='20' rx='5' fill='%231B4D3E'/%3E%3Crect x='6' y='6.5' width='12' height='2.4' rx='1.2' fill='%23FFFDF8'/%3E%3Crect x='6' y='11' width='8' height='2.4' rx='1.2' fill='%23E3B261'/%3E%3Crect x='6' y='15.5' width='12' height='2.4' rx='1.2' fill='%23FFFDF8' opacity='.85'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="#workspace" aria-label="Shop Memory home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+              <rect x="3" y="3" width="18" height="18" rx="5" fill="#1B4D3E" />
+              <rect x="7" y="7" width="10" height="2.2" rx="1.1" fill="#FFFDF8" />
+              <rect x="7" y="11" width="7" height="2.2" rx="1.1" fill="#E3B261" />
+              <rect x="7" y="15" width="10" height="2.2" rx="1.1" fill="#FFFDF8" opacity="0.82" />
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong>Shop Memory</strong>
+            <span>Shared agent ledger</span>
+          </span>
+        </a>
+
+        <nav class="top-nav" aria-label="Page sections">
+          <a class="nav-pill" href="#workspace">Workspace</a>
+          <a class="nav-pill" href="#board">Memory board</a>
+          <a class="nav-pill" href="#summary">Snapshot</a>
+        </nav>
+
+        <div class="header-actions">
+          <button
+            type="button"
+            id="backend-pill"
+            class="status-pill status-pill--local"
+            aria-haspopup="dialog"
+            aria-controls="backend-dialog"
+          >
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="backend-pill-label">Checking store</span>
+          </button>
+          <button type="button" id="run-demo-btn" class="btn btn-primary">
+            Run Ravi story
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content" class="page-shell">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="eyebrow">ContextCon · Shared Memory Demo</p>
+          <h1 id="hero-title">Three shop agents. One shared memory ledger.</h1>
+          <p class="hero-lede">
+            <code>BillAgent</code>, <code>StockAgent</code>, and
+            <code>ReminderAgent</code> never message each other directly. What one
+            agent learns is written to one shared store so the other two can read it
+            immediately.
+          </p>
+        </div>
+
+        <div class="hero-metrics" aria-label="Live memory counts">
+          <article class="metric-card">
+            <span class="metric-label">Memories</span>
+            <strong class="metric-value" id="metric-total">—</strong>
+          </article>
+          <article class="metric-card metric-card--green">
+            <span class="metric-label">Bills</span>
+            <strong class="metric-value" id="metric-bills">—</strong>
+          </article>
+          <article class="metric-card metric-card--amber">
+            <span class="metric-label">Preferences</span>
+            <strong class="metric-value" id="metric-prefs">—</strong>
+          </article>
+          <article class="metric-card metric-card--red">
+            <span class="metric-label">Stock alerts</span>
+            <strong class="metric-value" id="metric-alerts">—</strong>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Decisions</span>
+            <strong class="metric-value" id="metric-decisions">—</strong>
+          </article>
+        </div>
+
+        <div id="status-banner" class="status-banner" role="status" aria-live="polite">
+          <span class="status-banner-dot" aria-hidden="true"></span>
+          <p id="status-banner-text">Connecting to shared memory store…</p>
+          <button
+            type="button"
+            class="link-button"
+            data-open-dialog="backend-dialog"
+          >
+            Connection details
+          </button>
+        </div>
+      </section>
+
+      <div id="global-error" class="alert-banner" role="alert" hidden>
+        <div class="alert-content">
+          <strong>Could not reach shared memory</strong>
+          <p id="global-error-text"></p>
+        </div>
+        <button type="button" id="retry-state-btn" class="btn btn-secondary btn-sm">
+          Retry
+        </button>
+      </div>
+
+      <section id="workspace" class="workspace-grid" aria-label="Agent workspace and shared memory board">
+        <aside class="desk-column" aria-labelledby="desk-heading">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <p class="panel-kicker">Agent Desk</p>
+                <h2 id="desk-heading">Write &amp; query through agents</h2>
+              </div>
+            </div>
+
+            <div
+              class="segmented-tabs"
+              role="tablist"
+              aria-label="Choose an agent action"
+            >
+              <button
+                type="button"
+                role="tab"
+                id="tab-bill"
+                class="tab-pill is-active"
+                aria-selected="true"
+                aria-controls="panel-bill"
+                tabindex="0"
+              >
+                Bill
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-correction"
+                class="tab-pill"
+                aria-selected="false"
+                aria-controls="panel-correction"
+                tabindex="-1"
+              >
+                Correction
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-stock"
+                class="tab-pill"
+                aria-selected="false"
+                aria-controls="panel-stock"
+                tabindex="-1"
+              >
+                Stock
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-remind"
+                class="tab-pill"
+                aria-selected="false"
+                aria-controls="panel-remind"
+                tabindex="-1"
+              >
+                Reminder
+              </button>
+            </div>
+
+            <div class="tab-panels">
+              <!-- BillAgent: create_bill -->
+              <form
+                id="panel-bill"
+                class="agent-form"
+                role="tabpanel"
+                aria-labelledby="tab-bill"
+                novalidate
+              >
+                <div class="form-intro">
+                  <p>
+                    <code>BillAgent.create_bill()</code> saves a bill record and a
+                    customer preference record into shared memory.
+                  </p>
+                  <button
+                    type="button"
+                    class="chip-btn"
+                    data-fill="bill-ravi"
+                  >
+                    Fill Ravi example
+                  </button>
+                </div>
+
+                <div class="field-row">
+                  <div class="field">
+                    <label for="bill-customer">Customer</label>
+                    <input
+                      id="bill-customer"
+                      name="customer"
+                      type="text"
+                      required
+                      maxlength="80"
+                      autocomplete="off"
+                      placeholder="e.g. Ravi"
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="bill-item">Item</label>
+                    <input
+                      id="bill-item"
+                      name="item"
+                      type="text"
+                      required
+                      maxlength="80"
+                      autocomplete="off"
+                      placeholder="e.g. rice"
+                    />
+                  </div>
+                </div>
+
+                <div class="field-row field-row--3">
+                  <div class="field">
+                    <label for="bill-qty">Qty</label>
+                    <input
+                      id="bill-qty"
+                      name="qty"
+                      type="number"
+                      min="1"
+                      step="1"
+                      required
+                      inputmode="numeric"
+                      placeholder="5"
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="bill-price">Price each (₹)</label>
+                    <input
+                      id="bill-price"
+                      name="price_each"
+                      type="number"
+                      min="0"
+                      step="1"
+                      required
+                      inputmode="numeric"
+                      placeholder="60"
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="bill-paid">Paid (₹)</label>
+                    <input
+                      id="bill-paid"
+                      name="paid"
+                      type="number"
+                      min="0"
+                      step="1"
+                      required
+                      inputmode="numeric"
+                      placeholder="100"
+                    />
+                  </div>
+                </div>
+
+                <div class="computed-hint" id="bill-preview" aria-live="polite">
+                  Enter qty, price, and amount paid to preview total and pending due.
+                </div>
+
+                <div class="field-row">
+                  <div class="field">
+                    <label for="bill-pay-day">Pay day</label>
+                    <select id="bill-pay-day" name="pay_day" required>
+                      <option value="Monday">Monday</option>
+                      <option value="Tuesday">Tuesday</option>
+                      <option value="Wednesday">Wednesday</option>
+                      <option value="Thursday" selected>Thursday</option>
+                      <option value="Friday">Friday</option>
+                      <option value="Saturday">Saturday</option>
+                      <option value="Sunday">Sunday</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="bill-delivery">Delivery window</label>
+                    <select id="bill-delivery" name="delivery" required>
+                      <option value="morning">morning</option>
+                      <option value="afternoon">afternoon</option>
+                      <option value="evening" selected>evening</option>
+                    </select>
+                  </div>
+                </div>
+
+                <p class="form-error" id="bill-error" role="alert" hidden></p>
+
+                <button type="submit" class="btn btn-primary btn-block">
+                  Save bill to memory
+                </button>
+              </form>
+
+              <!-- BillAgent: correct_pay_day -->
+              <form
+                id="panel-correction"
+                class="agent-form"
+                role="tabpanel"
+                aria-labelledby="tab-correction"
+                hidden
+                novalidate
+              >
+                <div class="form-intro">
+                  <p>
+                    <code>BillAgent.correct_pay_day()</code> reads the customer's
+                    latest preference and saves a newer correction so reminders wait
+                    until the right day.
+                  </p>
+                  <button
+                    type="button"
+                    class="chip-btn"
+                    data-fill="correction-ravi"
+                  >
+                    Fill Ravi example
+                  </button>
+                </div>
+
+                <div class="field-row">
+                  <div class="field">
+                    <label for="corr-customer">Customer</label>
+                    <input
+                      id="corr-customer"
+                      name="customer"
+                      type="text"
+                      required
+                      maxlength="80"
+                      autocomplete="off"
+                      placeholder="e.g. Ravi"
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="corr-day">Updated pay day</label>
+                    <select id="corr-day" name="new_day" required>
+                      <option value="Monday">Monday</option>
+                      <option value="Tuesday">Tuesday</option>
+                      <option value="Wednesday">Wednesday</option>
+                      <option value="Thursday">Thursday</option>
+                      <option value="Friday" selected>Friday</option>
+                      <option value="Saturday">Saturday</option>
+                      <option value="Sunday">Sunday</option>
+                    </select>
+                  </div>
+                </div>
+
+                <p class="form-error" id="correction-error" role="alert" hidden></p>
+
+                <button type="submit" class="btn btn-amber btn-block">
+                  Save pay day correction
+                </button>
+              </form>
+
+              <!-- StockAgent: check_stock -->
+              <form
+                id="panel-stock"
+                class="agent-form"
+                role="tabpanel"
+                aria-labelledby="tab-stock"
+                hidden
+                novalidate
+              >
+                <div class="form-intro">
+                  <p>
+                    <code>StockAgent.check_stock()</code> recalls bills for this item
+                    and writes a <code>stock_alert</code> only when stock left is at
+                    or below the low threshold.
+                  </p>
+                  <button
+                    type="button"
+                    class="chip-btn"
+                    data-fill="stock-ravi"
+                  >
+                    Fill rice example
+                  </button>
+                </div>
+
+                <div class="field">
+                  <label for="stock-item">Item</label>
+                  <input
+                    id="stock-item"
+                    name="item"
+                    type="text"
+                    required
+                    maxlength="80"
+                    autocomplete="off"
+                    placeholder="e.g. rice"
+                  />
+                </div>
+
+                <div class="field-row">
+                  <div class="field">
+                    <label for="stock-left">Stock left</label>
+                    <input
+                      id="stock-left"
+                      name="stock_left"
+                      type="number"
+                      min="0"
+                      step="1"
+                      required
+                      inputmode="numeric"
+                      placeholder="8"
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="stock-low-at">Low threshold</label>
+                    <input
+                      id="stock-low-at"
+                      name="low_at"
+                      type="number"
+                      min="0"
+                      step="1"
+                      value="10"
+                      inputmode="numeric"
+                    />
+                  </div>
+                </div>
+
+                <p class="form-error" id="stock-error" role="alert" hidden></p>
+
+                <button type="submit" class="btn btn-brick btn-block">
+                  Check stock from memory
+                </button>
+              </form>
+
+              <!-- ReminderAgent: remind -->
+              <form
+                id="panel-remind"
+                class="agent-form"
+                role="tabpanel"
+                aria-labelledby="tab-remind"
+                hidden
+                novalidate
+              >
+                <div class="form-intro">
+                  <p>
+                    <code>ReminderAgent.remind()</code> checks the latest bill and
+                    preference. It holds early nudges, skips paid bills, and records
+                    every decision back to memory.
+                  </p>
+                  <button
+                    type="button"
+                    class="chip-btn"
+                    data-fill="remind-ravi"
+                  >
+                    Fill Ravi · Thursday
+                  </button>
+                </div>
+
+                <div class="field-row">
+                  <div class="field">
+                    <label for="rem-customer">Customer</label>
+                    <input
+                      id="rem-customer"
+                      name="customer"
+                      type="text"
+                      required
+                      maxlength="80"
+                      autocomplete="off"
+                      placeholder="e.g. Ravi"
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="rem-today">Today</label>
+                    <select id="rem-today" name="today" required>
+                      <option value="Monday">Monday</option>
+                      <option value="Tuesday">Tuesday</option>
+                      <option value="Wednesday">Wednesday</option>
+                      <option value="Thursday" selected>Thursday</option>
+                      <option value="Friday">Friday</option>
+                      <option value="Saturday">Saturday</option>
+                      <option value="Sunday">Sunday</option>
+                    </select>
+                  </div>
+                </div>
+
+                <p class="form-error" id="remind-error" role="alert" hidden></p>
+
+                <button type="submit" class="btn btn-primary btn-block">
+                  Decide &amp; record reminder
+                </button>
+              </form>
+            </div>
+          </div>
+
+          <section
+            id="action-result-card"
+            class="panel result-panel"
+            aria-labelledby="result-heading"
+            aria-live="polite"
+            hidden
+          >
+            <div class="panel-head">
+              <div>
+                <p class="panel-kicker">Last Agent Output</p>
+                <h3 id="result-heading">Action result</h3>
+              </div>
+              <button
+                type="button"
+                id="dismiss-result-btn"
+                class="icon-btn"
+                aria-label="Dismiss last action result"
+              >
+                ×
+              </button>
+            </div>
+            <p id="result-summary" class="result-summary"></p>
+            <details class="raw-toggle">
+              <summary>View raw JSON response</summary>
+              <pre id="result-json" class="code-block"></pre>
+            </details>
+          </section>
+
+          <section class="panel flow-panel" aria-labelledby="flow-heading">
+            <p class="panel-kicker">Architecture</p>
+            <h3 id="flow-heading">How the agents coordinate</h3>
+            <div class="flow-diagram">
+              <div class="flow-node">
+                <strong>bill_agent</strong>
+                <span class="flow-count" id="agent-count-bill">0 writes</span>
+              </div>
+              <div class="flow-hub">
+                <strong>Shared Memory</strong>
+                <span id="flow-backend-label">Local store</span>
+              </div>
+              <div class="flow-pair">
+                <div class="flow-node">
+                  <strong>stock_agent</strong>
+                  <span class="flow-count" id="agent-count-stock">0 writes</span>
+                </div>
+                <div class="flow-node">
+                  <strong>reminder_agent</strong>
+                  <span class="flow-count" id="agent-count-reminder">0 writes</span>
+                </div>
+              </div>
+            </div>
+            <p class="flow-caption">
+              Zero direct agent-to-agent calls. Every read and write flows through
+              <code>remember()</code> and <code>recall()</code>.
+            </p>
+          </section>
+        </aside>
+
+        <section id="board" class="board-column" aria-labelledby="board-heading">
+          <div class="panel board-panel">
+            <div class="panel-head board-head">
+              <div>
+                <p class="panel-kicker">Shared Memory Trace</p>
+                <h2 id="board-heading">Memory board</h2>
+              </div>
+              <button
+                type="button"
+                id="reset-btn"
+                class="btn btn-secondary btn-sm"
+                aria-haspopup="dialog"
+                aria-controls="reset-dialog"
+              >
+                Reset local store
+              </button>
+            </div>
+
+            <form id="search-form" class="search-bar" role="search">
+              <label class="sr-only" for="search-input">Search shared memory via recall</label>
+              <input
+                id="search-input"
+                type="search"
+                autocomplete="off"
+                placeholder="Search via memory.recall() — e.g. Ravi, rice, Friday"
+              />
+              <button type="submit" class="btn btn-primary btn-sm">Recall</button>
+              <button
+                type="button"
+                id="clear-search-btn"
+                class="btn btn-secondary btn-sm"
+                hidden
+              >
+                Clear
+              </button>
+            </form>
+
+            <div class="filter-bar">
+              <div class="chip-group" role="group" aria-label="Filter by memory kind">
+                <button type="button" class="filter-chip is-active" data-kind="all" aria-pressed="true">
+                  All
+                </button>
+                <button type="button" class="filter-chip" data-kind="bill" aria-pressed="false">
+                  Bill
+                </button>
+                <button type="button" class="filter-chip" data-kind="preference" aria-pressed="false">
+                  Preference
+                </button>
+                <button type="button" class="filter-chip" data-kind="stock_alert" aria-pressed="false">
+                  Stock alert
+                </button>
+                <button type="button" class="filter-chip" data-kind="decision" aria-pressed="false">
+                  Decision
+                </button>
+              </div>
+
+              <div class="agent-select-wrap">
+                <label class="sr-only" for="agent-filter">Filter by agent</label>
+                <select id="agent-filter">
+                  <option value="all">All agents</option>
+                  <option value="bill_agent">bill_agent</option>
+                  <option value="stock_agent">stock_agent</option>
+                  <option value="reminder_agent">reminder_agent</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="search-banner" class="search-banner" hidden>
+              <p id="search-banner-text"></p>
+              <button type="button" id="search-banner-clear" class="link-button">
+                Back to full trace
+              </button>
+            </div>
+
+            <div id="board-loading" class="memory-grid" aria-busy="true" aria-label="Loading memories">
+              <div class="skeleton-card"></div>
+              <div class="skeleton-card skeleton-card--tall"></div>
+              <div class="skeleton-card"></div>
+              <div class="skeleton-card"></div>
+            </div>
+
+            <div id="board-empty" class="empty-state" hidden>
+              <div class="empty-icon" aria-hidden="true">
+                <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
+                  <rect x="6" y="5" width="24" height="26" rx="6" fill="#EFE8DA" stroke="#C8BFA9" stroke-width="1.5" />
+                  <line x1="12" y1="13" x2="24" y2="13" stroke="#1B4D3E" stroke-width="2" stroke-linecap="round" />
+                  <line x1="12" y1="19" x2="21" y2="19" stroke="#B4690E" stroke-width="2" stroke-linecap="round" />
+                  <line x1="12" y1="25" x2="18" y2="25" stroke="#9E2F2B" stroke-width="2" stroke-linecap="round" />
+                </svg>
+              </div>
+              <h3 id="empty-title">No memories recorded yet</h3>
+              <p id="empty-text">
+                Save a bill on the left or run the Ravi &amp; rice walkthrough to see all
+                three agents coordinate through one shared store.
+              </p>
+              <div class="empty-actions">
+                <button type="button" id="empty-demo-btn" class="btn btn-primary">
+                  Run Ravi story
+                </button>
+                <button type="button" id="empty-reset-filters-btn" class="btn btn-secondary" hidden>
+                  Reset filters
+                </button>
+              </div>
+            </div>
+
+            <div id="memory-grid" class="memory-grid" role="list" hidden></div>
+          </div>
+        </section>
+      </section>
+
+      <section id="summary" class="snapshot-section" aria-labelledby="snapshot-heading">
+        <div class="section-head">
+          <p class="panel-kicker">Derived from Shared Memory</p>
+          <h2 id="snapshot-heading">Shop ledger snapshot</h2>
+        </div>
+
+        <div class="snapshot-grid">
+          <article class="panel snapshot-card">
+            <h3>Customer balances</h3>
+            <p class="snapshot-sub">Latest bill paired with latest pay day preference.</p>
+            <div id="snapshot-customers" class="snapshot-list">
+              <p class="muted-note">No customer bills yet.</p>
+            </div>
+          </article>
+
+          <article class="panel snapshot-card">
+            <h3>Low-stock alerts</h3>
+            <p class="snapshot-sub">Written by <code>stock_agent</code> when remaining stock is low.</p>
+            <div id="snapshot-alerts" class="snapshot-list">
+              <p class="muted-note">No low-stock alerts yet.</p>
+            </div>
+          </article>
+
+          <article class="panel snapshot-card">
+            <h3>Reminder decisions</h3>
+            <p class="snapshot-sub">Held early nudges vs sent pay-day reminders.</p>
+            <div id="snapshot-decisions" class="snapshot-list">
+              <p class="muted-note">No reminder decisions yet.</p>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <p>
+          <strong>Shop Memory</strong> · MIT Licence · Python standard library only.
+          Deterministic shop logic with zero invented data.
+        </p>
+        <div class="footer-links">
+          <button
+            type="button"
+            class="link-button"
+            data-open-dialog="backend-dialog"
+          >
+            Backend &amp; Meko setup
+          </button>
+          <span aria-hidden="true">·</span>
+          <span>Offline proof in <code>docs/offline-proof.md</code></span>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Record Inspector Dialog -->
+    <dialog id="record-dialog" class="modal" aria-labelledby="record-dialog-title">
+      <div class="modal-head">
+        <div>
+          <p class="panel-kicker" id="record-dialog-meta">Memory record</p>
+          <h2 id="record-dialog-title">Record details</h2>
+        </div>
+        <button type="button" class="icon-btn" data-close-dialog="record-dialog" aria-label="Close dialog">
+          ×
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="badge-row" id="record-dialog-badges"></div>
+        <p class="dialog-sentence" id="record-dialog-clean"></p>
+        <div class="dialog-section">
+          <h3>Extracted facts</h3>
+          <dl id="record-dialog-facts" class="facts-dl"></dl>
+        </div>
+        <div class="dialog-section">
+          <h3>Raw memory text</h3>
+          <pre id="record-dialog-raw" class="code-block"></pre>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-secondary" data-close-dialog="record-dialog">
+          Close
+        </button>
+      </div>
+    </dialog>
+
+    <!-- Backend & Meko Setup Dialog -->
+    <dialog id="backend-dialog" class="modal" aria-labelledby="backend-dialog-title">
+      <div class="modal-head">
+        <div>
+          <p class="panel-kicker">Connection Status</p>
+          <h2 id="backend-dialog-title">Shared memory backend</h2>
+        </div>
+        <button type="button" class="icon-btn" data-close-dialog="backend-dialog" aria-label="Close dialog">
+          ×
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="callout-box" id="backend-dialog-status-box">
+          <strong id="backend-dialog-mode">Local store</strong>
+          <p id="backend-dialog-status"></p>
+        </div>
+        <div class="dialog-section">
+          <h3>Connect Meko Cloud (shell only)</h3>
+          <p class="muted-note">
+            API keys are read only from server environment variables and are never
+            entered or stored in this browser.
+          </p>
+          <pre class="code-block">export MEKO_API_KEY=your_key_here
+export MEKO_DATAPACK_ID=your_datapack_id_here
+python3 -m shop_memory.web</pre>
+        </div>
+        <div class="dialog-section">
+          <h3>Configured endpoints</h3>
+          <dl class="facts-dl">
+            <div>
+              <dt>MCP server</dt>
+              <dd id="endpoint-mcp">https://mcp.mekodata.ai/mcp</dd>
+            </div>
+            <div>
+              <dt>REST API</dt>
+              <dd id="endpoint-rest">https://api.mekodata.ai/api/v1</dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-primary" data-close-dialog="backend-dialog">
+          Done
+        </button>
+      </div>
+    </dialog>
+
+    <!-- Reset Confirmation Dialog -->
+    <dialog id="reset-dialog" class="modal modal--sm" aria-labelledby="reset-dialog-title">
+      <div class="modal-head">
+        <div>
+          <p class="panel-kicker">Confirm Action</p>
+          <h2 id="reset-dialog-title">Reset local memory?</h2>
+        </div>
+        <button type="button" class="icon-btn" data-close-dialog="reset-dialog" aria-label="Close dialog">
+          ×
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="dialog-copy">
+          This replaces the in-process <code>LocalMemory</code> store with a fresh
+          empty list. Remote Meko datapacks are never affected.
+        </p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-secondary" data-close-dialog="reset-dialog">
+          Cancel
+        </button>
+        <button type="button" id="confirm-reset-btn" class="btn btn-brick">
+          Reset store
+        </button>
+      </div>
+    </dialog>
+
+    <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+    <script src="/static/app.js" defer></script>
+  </body>
+</html>

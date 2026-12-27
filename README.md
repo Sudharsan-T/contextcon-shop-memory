@@ -16,24 +16,31 @@ In a small shop, the bill book, stock list and reminder notes live in different 
 
 ## Tech used
 
-* Python standard library only (zero external packages needed for the local demo and tests)
+* Python standard library only (zero external packages needed for the CLI demo, web UI, and tests)
+* Zero-dependency web UI in `shop_memory/web.py` and `shop_memory/static/` wrapping the exact existing agents and memory backends
 * Meko MCP adapter in `shop_memory/memory.py` written from the official Meko docs (notes in `docs/meko-notes.md`, read 26 Dec 2026)
-* `unittest` for story and Meko boundary tests in `tests/test_shop.py`
+* `unittest` for story, Meko boundary, and web smoke tests in `tests/`
 
 ## How to run it
 
-Run the local demo with no keys or network access:
+Run the local CLI demo with no keys or network access:
 
 ```bash
 python3 -m shop_memory.demo
 ```
 
-To run against a real Meko account and datapack, copy `.env.example` names into your shell and run the same command:
+Run the local web UI (opens on `http://127.0.0.1:8000` by default):
+
+```bash
+python3 -m shop_memory.web
+```
+
+To run either command against a real Meko account and datapack, copy `.env.example` names into your shell first (keys are read only from environment variables, never entered in the browser):
 
 ```bash
 export MEKO_API_KEY=your_key_here
 export MEKO_DATAPACK_ID=your_datapack_id_here
-python3 -m shop_memory.demo
+python3 -m shop_memory.web
 ```
 
 ## How to test it
@@ -44,9 +51,10 @@ python3 -m unittest discover -s tests -v
 
 ## Current status and limits
 
-* All 16 tests pass offline with no keys.
-* Exact verified offline proof output and live Meko blocker: [docs/offline-proof.md](docs/offline-proof.md).
-* The local demo clearly states that it is using local memory and not connected to Meko.
+* All 23 tests pass offline with no keys (16 existing agent/Meko tests + 7 web UI smoke tests).
+* Exact verified offline CLI proof output and live Meko blocker: [docs/offline-proof.md](docs/offline-proof.md).
+* Both the CLI demo and the web UI clearly state when they are using `LocalMemory` and not connected to Meko.
+* No screenshots are committed yet in this repo.
 * `MekoMemory` refuses to fake success when keys are missing. It was written from the official Meko documentation and has not yet been tested live against a real Meko API key and datapack.
 * Agent logic is deterministic Python tailored to the shop scenario, not a language model.
 
