@@ -45,6 +45,7 @@ python3 -m unittest discover -s tests -v
 ## Current status and limits
 
 * All 16 tests pass offline with no keys.
+* Exact verified offline proof output and live Meko blocker: [docs/offline-proof.md](docs/offline-proof.md).
 * The local demo clearly states that it is using local memory and not connected to Meko.
 * `MekoMemory` refuses to fake success when keys are missing. It was written from the official Meko documentation and has not yet been tested live against a real Meko API key and datapack.
 * Agent logic is deterministic Python tailored to the shop scenario, not a language model.
