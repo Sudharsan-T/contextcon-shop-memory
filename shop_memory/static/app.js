@@ -10,6 +10,8 @@
       rest: "https://api.mekodata.ai/api/v1",
     },
     records: [],
+    trace: [],
+    traceFilter: "all",
     summary: {
       total_records: 0,
       by_kind: {},
@@ -99,6 +101,14 @@
     snapshotCustomers: document.getElementById("snapshot-customers"),
     snapshotAlerts: document.getElementById("snapshot-alerts"),
     snapshotDecisions: document.getElementById("snapshot-decisions"),
+
+    traceSubtitle: document.getElementById("trace-subtitle"),
+    traceCounts: document.getElementById("trace-counts"),
+    traceFilterChips: Array.from(document.querySelectorAll("[data-trace-filter]")),
+    demoMomentCallout: document.getElementById("demo-moment-callout"),
+    demoMomentText: document.getElementById("demo-moment-text"),
+    traceEmpty: document.getElementById("trace-empty"),
+    traceList: document.getElementById("trace-list"),
 
     recordDialog: document.getElementById("record-dialog"),
     recordDialogMeta: document.getElementById("record-dialog-meta"),
@@ -251,6 +261,7 @@
     state.resettable = Boolean(next.resettable);
     if (next.endpoints) state.endpoints = next.endpoints;
     state.records = Array.isArray(next.records) ? next.records : [];
+    state.trace = Array.isArray(next.trace) ? next.trace : [];
     state.pendingRecords = [];
     state.summary = next.summary || state.summary;
     state.loading = false;
@@ -565,9 +576,122 @@
     }
   }
 
+  function renderTrace() {
+    const isMeko = state.backend === "meko";
+    if (els.traceSubtitle) {
+      els.traceSubtitle.textContent = isMeko
+        ? `Live Meko MCP calls to ${state.endpoints.mcp} (memory_add / memory_search with agent_id attribution).`
+        : "Local mirror — no Meko call made. Maps 1:1 to Meko MCP memory_add and memory_search when credentials are exported.";
+    }
+
+    const allOps = state.trace || [];
+    const readOps = allOps.filter((op) => op.op === "recall");
+    const writeOps = allOps.filter((op) => op.op === "remember");
+    if (els.traceCounts) {
+      els.traceCounts.textContent = `${allOps.length} ${allOps.length === 1 ? "op" : "ops"} · ${readOps.length} reads · ${writeOps.length} writes`;
+    }
+
+    const crossAgentReads = readOps.filter((op) =>
+      (op.source_agents || []).some((src) => src !== op.agent)
+    );
+    if (els.demoMomentCallout && els.demoMomentText) {
+      if (crossAgentReads.length > 0) {
+        const highlights = crossAgentReads.slice(-2).map((op) => {
+          const others = (op.source_agents || []).filter((src) => src !== op.agent).join(", ");
+          const seqs = (op.matched_seqs || []).map((s) => `#${s}`).join(", ");
+          return `${op.agent} read ${seqs} from ${others}`;
+        });
+        els.demoMomentText.textContent = `${highlights.join(" · ")} — zero direct agent-to-agent calls.`;
+        els.demoMomentCallout.hidden = false;
+      } else {
+        els.demoMomentCallout.hidden = true;
+      }
+    }
+
+    const filtered = allOps.filter((op) =>
+      state.traceFilter === "all" ? true : op.op === state.traceFilter
+    );
+    if (!els.traceList || !els.traceEmpty) return;
+
+    if (filtered.length === 0) {
+      els.traceList.hidden = true;
+      els.traceList.textContent = "";
+      els.traceEmpty.hidden = false;
+      return;
+    }
+
+    els.traceEmpty.hidden = true;
+    els.traceList.hidden = false;
+    els.traceList.textContent = "";
+    const recordBySeq = new Map(state.records.map((r) => [r.seq, r]));
+
+    for (const op of filtered) {
+      const isRead = op.op === "recall";
+      const row = el("div", `trace-row ${isRead ? "trace-row--read" : "trace-row--write"}`);
+      row.setAttribute("role", "listitem");
+
+      const meta = el("div", "trace-row-meta");
+      meta.appendChild(el("span", "seq-stamp", `#${op.op_id}`));
+      meta.appendChild(
+        el(
+          "span",
+          `badge ${op.backend === "meko" ? "badge--sent" : "badge--neutral"}`,
+          op.backend === "meko" ? "MEKO MCP" : "LOCAL"
+        )
+      );
+      meta.appendChild(
+        el(
+          "span",
+          `badge ${isRead ? "badge--held" : "badge--bill"}`,
+          op.mcp_tool
+        )
+      );
+      meta.appendChild(el("span", "trace-agent", op.agent));
+      if (isRead && (op.source_agents || []).length > 0) {
+        meta.appendChild(
+          el("span", "trace-handoff", `← ${op.source_agents.join(", ")}`)
+        );
+      }
+      meta.appendChild(el("span", "trace-ms", `${Number(op.elapsed_ms || 0).toFixed(2)} ms`));
+
+      const body = el("div", "trace-row-body");
+      body.appendChild(
+        el(
+          "span",
+          "trace-detail",
+          isRead ? `Query: “${op.detail}”` : `Saved kind: ${op.detail}`
+        )
+      );
+
+      const seqsWrap = el("div", "trace-seqs");
+      if ((op.matched_seqs || []).length === 0) {
+        seqsWrap.appendChild(el("span", "muted-note", "0 matches"));
+      } else {
+        for (const seq of op.matched_seqs) {
+          const rec = recordBySeq.get(seq);
+          if (rec) {
+            const btn = el("button", "seq-link", `#${seq}`);
+            btn.type = "button";
+            btn.title = `Inspect record #${seq} (${rec.agent})`;
+            btn.addEventListener("click", () => openRecordDialog(rec, btn));
+            seqsWrap.appendChild(btn);
+          } else {
+            seqsWrap.appendChild(el("span", "fact-chip", `#${seq}`));
+          }
+        }
+      }
+      body.appendChild(seqsWrap);
+
+      row.appendChild(meta);
+      row.appendChild(body);
+      els.traceList.appendChild(row);
+    }
+  }
+
   function renderAll() {
     renderHeaderAndMetrics();
     renderBoard();
+    renderTrace();
     renderSnapshot();
   }
 
@@ -641,8 +765,12 @@
       if (signal.aborted) return;
       state.searchQuery = data.query;
       state.searchResults = data.results || [];
+      if (Array.isArray(data.trace)) {
+        state.trace = data.trace;
+      }
       state.searchPending = false;
       renderBoard();
+      renderTrace();
     } catch (err) {
       if (err && err.name === "AbortError") return;
       state.searchPending = false;
@@ -1028,6 +1156,19 @@
         state.filterKind = chip.dataset.kind;
         syncFilterUI();
         renderBoard();
+      });
+    }
+
+    // Trace filter chips
+    for (const chip of els.traceFilterChips) {
+      chip.addEventListener("click", () => {
+        state.traceFilter = chip.dataset.traceFilter || "all";
+        for (const c of els.traceFilterChips) {
+          const active = c === chip;
+          c.classList.toggle("is-active", active);
+          c.setAttribute("aria-pressed", String(active));
+        }
+        renderTrace();
       });
     }
 

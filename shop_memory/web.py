@@ -25,6 +25,7 @@ from .memory import (
     MEKO_REST_BASE,
     LocalMemory,
     Memory,
+    MemoryOp,
     MekoMemory,
     MekoNotConfigured,
     make_memory,
@@ -56,6 +57,21 @@ def _serialize_record(record: Memory) -> dict[str, Any]:
         "clean_text": _clean_text(record.text),
         "raw_text": record.text,
         "facts": record.facts,
+    }
+
+
+def _serialize_op(op: MemoryOp) -> dict[str, Any]:
+    return {
+        "op_id": op.op_id,
+        "op": op.op,
+        "mcp_tool": op.mcp_tool,
+        "backend": op.backend,
+        "agent": op.agent,
+        "detail": op.detail,
+        "result_count": op.result_count,
+        "matched_seqs": list(op.matched_seqs),
+        "source_agents": list(op.source_agents),
+        "elapsed_ms": op.elapsed_ms,
     }
 
 
@@ -203,6 +219,7 @@ class ShopApp:
 
     def _state_unlocked(self) -> dict[str, Any]:
         records = self.memory.all()
+        ops = self.memory.ops()
         return {
             "backend": self.memory.name,
             "status": self.memory.status(),
@@ -212,6 +229,7 @@ class ShopApp:
                 "rest": MEKO_REST_BASE,
             },
             "records": [_serialize_record(r) for r in records],
+            "trace": [_serialize_op(op) for op in ops],
             "summary": _build_summary(records),
         }
 
@@ -311,11 +329,14 @@ class ShopApp:
             raise ValueError("Enter a search query.")
         bounded_limit = max(1, min(limit, 50))
         with self.lock:
-            results = self.memory.recall(cleaned, limit=bounded_limit)
+            results = self.memory.recall(cleaned, limit=bounded_limit, agent="ui_search")
+            ops = self.memory.ops()
             return {
                 "query": cleaned,
                 "backend": self.memory.name,
                 "results": [_serialize_record(r) for r in results],
+                "op": _serialize_op(ops[-1]) if ops else None,
+                "trace": [_serialize_op(op) for op in ops],
             }
 
     def reset(self) -> dict[str, Any]:

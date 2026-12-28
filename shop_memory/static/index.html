@@ -38,6 +38,7 @@
         <nav class="top-nav" aria-label="Page sections">
           <a class="nav-pill" href="#workspace">Workspace</a>
           <a class="nav-pill" href="#board">Memory board</a>
+          <a class="nav-pill" href="#trace">Trace</a>
           <a class="nav-pill" href="#summary">Snapshot</a>
         </nav>
 
@@ -666,6 +667,49 @@
             <div id="memory-grid" class="memory-grid" role="list" hidden></div>
           </div>
         </section>
+      </section>
+
+      <section id="trace" class="trace-section" aria-labelledby="trace-heading">
+        <div class="panel trace-panel">
+          <div class="panel-head trace-head">
+            <div>
+              <p class="panel-kicker">Sponsor Proof · Read / Write Audit</p>
+              <h2 id="trace-heading">Retrieval &amp; handoff trace</h2>
+              <p id="trace-subtitle" class="trace-subtitle">
+                Local mirror — no Meko call made. Maps 1:1 to Meko MCP
+                <code>memory_add</code> and <code>memory_search</code>.
+              </p>
+            </div>
+            <div class="trace-controls">
+              <div class="chip-group" role="group" aria-label="Filter trace operations">
+                <button type="button" class="filter-chip is-active" data-trace-filter="all" aria-pressed="true">
+                  All ops
+                </button>
+                <button type="button" class="filter-chip" data-trace-filter="recall" aria-pressed="false">
+                  Reads only
+                </button>
+                <button type="button" class="filter-chip" data-trace-filter="remember" aria-pressed="false">
+                  Writes only
+                </button>
+              </div>
+              <span id="trace-counts" class="trace-counts">0 ops</span>
+            </div>
+          </div>
+
+          <div id="demo-moment-callout" class="demo-moment" role="status" hidden>
+            <strong>Cross-agent handoff proven</strong>
+            <p id="demo-moment-text"></p>
+          </div>
+
+          <div id="trace-empty" class="trace-empty">
+            <p>
+              No memory operations recorded yet. Click <strong>Run Ravi story</strong>
+              to inspect every write and cross-agent <code>recall()</code> handoff.
+            </p>
+          </div>
+
+          <div id="trace-list" class="trace-list" role="list" hidden></div>
+        </div>
       </section>
 
       <section id="summary" class="snapshot-section" aria-labelledby="snapshot-heading">

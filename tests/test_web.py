@@ -93,6 +93,16 @@ class WebFrontendTests(unittest.TestCase):
         self.assertEqual(data["state"]["summary"]["customers"][0]["pay_day"], "Friday")
         self.assertTrue(data["state"]["summary"]["customers"][0]["corrected"])
 
+        trace = data["state"]["trace"]
+        self.assertGreaterEqual(len(trace), 10)
+        self.assertTrue(all(op["backend"] == "local" for op in trace))
+        stock_read = next(op for op in trace if op["op"] == "recall" and op["agent"] == "stock_agent")
+        self.assertEqual(stock_read["mcp_tool"], "memory_search")
+        self.assertIn("bill_agent", stock_read["source_agents"])
+        rem_read = next(op for op in trace if op["op"] == "recall" and op["agent"] == "reminder_agent")
+        self.assertIn("bill_agent", rem_read["source_agents"])
+        self.assertIn(3, rem_read["matched_seqs"])
+
     def test_agent_endpoints_and_search_and_reset(self):
         status, _, raw = self._request(
             "/api/bill",
@@ -136,8 +146,12 @@ class WebFrontendTests(unittest.TestCase):
 
         status, _, raw = self._request("/api/search?q=Priya")
         self.assertEqual(status, 200)
-        results = json.loads(raw)["results"]
+        search_payload = json.loads(raw)
+        results = search_payload["results"]
         self.assertGreaterEqual(len(results), 3)
+        self.assertEqual(search_payload["op"]["agent"], "ui_search")
+        self.assertEqual(search_payload["op"]["mcp_tool"], "memory_search")
+        self.assertTrue(any(op["agent"] == "ui_search" for op in search_payload["trace"]))
 
         status, _, raw = self._request("/api/reset", method="POST", payload={})
         self.assertEqual(status, 200)
