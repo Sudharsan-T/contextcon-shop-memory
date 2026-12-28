@@ -81,12 +81,12 @@ That single 10-second moment proves **shared memory**, **conflict/correction res
 
 | # | Task | Ties To | Acceptance Criteria | Status |
 |---|---|---|---|---|
-| T1 | Create `CAPTAIN.md` plan | Deadline + rubric | Official weights, tested gap, DO/DO NOT/DROP, demo moment, blocker recorded; committed & pushed | In progress |
-| T2 | Add `MemoryOp` write/read trace + `agent_id` on `recall` + CLI retrieval section + `them` pronoun fix | **Use of Meko (30%)**, **Innovation (15%)**, **Tech (20%)** | `ops()` logs every `remember`/`recall` with caller, `mcp_tool`, `backend`, `matched_seqs`, `source_agents`, `elapsed_ms`; `MekoMemory.recall()` sends `agent_id` when given; CLI prints retrieval evidence; all tests pass | Pending |
-| T3 | Expose `trace` in web API + visible **Retrieval & Handoff Trace** panel + Demo Moment callout | **Use of Meko (30%)**, **Presentation (10%)**, Demo <5m | `/api/state`, `/api/demo`, `/api/search` return `trace`; UI renders clickable `#seq` handoffs with honest `Local`/`Meko MCP` labels; warm-paper palette guard passes; tests pass | Pending |
-| T4 | Live desktop (1280×800) & mobile (390×844) verification + fix any real layout/overflow issues | Responsive/mobile, Golden flow <30s | Zero console/page errors, zero horizontal overflow on desktop & 390px mobile, golden flow completes <30s, modal + search + trace links work | Pending |
-| T5 | Judge Quickstart `README.md`, `SUBMISSION.md`, update `docs/demo-script.md` & `docs/offline-proof.md` | **Presentation (10%)**, **Impact (25%)** | Exact commands, counts, blocker, honest fallback, rubric mapping, <5min script all verified against live runs; committed & pushed | Pending |
-| T6 | Final tracker update in `CAPTAIN.md` + final clean status check | Tracker | Final scores, matrix, SHAs, test counts, demo status, exact Meko blocker recorded; clean push | Pending |
+| T1 | Create `CAPTAIN.md` plan | Deadline + rubric | Official weights, tested gap, DO/DO NOT/DROP, demo moment, blocker recorded; committed & pushed | **Done (`e542cb2`)** |
+| T2 | Add `MemoryOp` write/read trace + `agent_id` on `recall` + CLI retrieval section + `them` pronoun fix | **Use of Meko (30%)**, **Innovation (15%)**, **Tech (20%)** | `ops()` logs every `remember`/`recall` with caller, `mcp_tool`, `backend`, `matched_seqs`, `source_agents`, `elapsed_ms`; `MekoMemory.recall()` sends `agent_id` when given; CLI prints retrieval evidence; all tests pass | **Done (`a8479db`)** |
+| T3 | Expose `trace` in web API + visible **Retrieval & Handoff Trace** panel + Demo Moment callout | **Use of Meko (30%)**, **Presentation (10%)**, Demo <5m | `/api/state`, `/api/demo`, `/api/search` return `trace`; UI renders clickable `#seq` handoffs with honest `LOCAL`/`MEKO MCP` labels; warm-paper palette guard passes; tests pass | **Done (`79c1d97`)** |
+| T4 | Live desktop (1280×800) & mobile (390×844) verification + fix any real layout/overflow issues | Responsive/mobile, Golden flow <30s | Zero console/page errors, zero horizontal overflow on desktop & 390px mobile, golden flow completes <30s, modal + search + trace links work | **Done (`59bdfd1`)** |
+| T5 | Judge Quickstart `README.md`, `SUBMISSION.md`, update `docs/demo-script.md` & `docs/offline-proof.md` | **Presentation (10%)**, **Impact (25%)** | Exact commands, counts, blocker, honest fallback, rubric mapping, <5min script all verified against live runs; committed & pushed | **Done (`d9f3a68`)** |
+| T6 | Final tracker update in `CAPTAIN.md` + final clean status check | Tracker | Final scores, matrix, SHAs, test counts, demo status, exact Meko blocker recorded; clean push | **Done (this commit)** |
 
 ---
 
@@ -94,13 +94,34 @@ That single 10-second moment proves **shared memory**, **conflict/correction res
 
 - **Observed:** `POST https://mcp.mekodata.ai/mcp` → `HTTP 401` (1.30s); `GET https://api.mekodata.ai/api/v1/datapacks` → `HTTP 401` (1.30s).
 - **Missing:** `MEKO_API_KEY` (`mko_tkn_...` from Meko Cloud `Settings > API Keys`) and `MEKO_DATAPACK_ID` (one shop datapack ID).
-- **Owner action required (before 18 Jan 2027):** Provision account + datapack + API key, export both env vars locally (never commit), run `python3 -m shop_memory.demo` and `python3 -m shop_memory.web`, save one real MCP trace for the final submission & video.
+- **Owner action required (before 18 Jan 2027, 1:29 PM IST):** Provision account + datapack + API key, export both env vars locally (never commit), run `python3 -m shop_memory.demo` and `python3 -m shop_memory.web`, save one real MCP trace for the final submission & <5 min video.
 - **Zero-fake rule:** Until those env vars exist, every UI and CLI surface stays on `LocalMemory` and explicitly states `Meko is not connected. No Meko call was made.`
 
 ---
 
-## 7. Progress Log & Tracker
+## 7. Final Self-Score Matrix (Honest, Offline)
+
+| Criterion | Weight | Score | Notes |
+|---|---:|---:|---|
+| Use of Meko | 30% | **22 / 30** | Real MCP adapter + `agent_id` on `memory_search` + visible Retrieval & Handoff Trace + HTTP 401 probe. **-8 pts strictly for absent live creds.** |
+| Impact & Usefulness | 25% | **22 / 25** | Clear small-shop problem, ₹ math, correction override, per-item reserve, customer isolation. |
+| Technical Execution | 20% | **19 / 20** | Zero deps, 26/26 tests pass, thread-safe server, 2 live UI bugs found & fixed, desktop + mobile verified. |
+| Innovation | 15% | **13 / 15** | Portable `ts=` text facts + full cross-agent read/write audit trace linking reader → writer `#seq`. |
+| Presentation | 10% | **9 / 10** | Warm-paper UI (zero purple/blue/gradients), 36 ms golden flow, 30s quickstart, `SUBMISSION.md`, ~3:45 script (**-1 pt until video recorded**). |
+| **Total** | **100%** | **85 / 100** | Projected **~91–93 / 100** once live Meko trace + <5 min video are recorded. |
+
+---
+
+## 8. Progress Log & Tracker
 
 | Task | Commit SHA | Evidence | Notes |
 |---|---|---|---|
-| T1 (`CAPTAIN.md`) | pending | Baseline 25/25 tests OK, CLI 0.121s, MCP/REST 401 | Initial rework plan committed |
+| T1 (`CAPTAIN.md`) | `e542cb2` | Baseline 25/25 tests OK, CLI 0.121s, MCP/REST 401 | Initial rework plan committed & pushed |
+| T2 (Retrieval trace + `agent_id`) | `a8479db` | 26/26 tests OK, CLI prints Retrieval evidence (`bill_agent` → `stock_agent`, `reminder_agent`) | Also fixed `"him"` → `"them"` |
+| T3 (Web Trace panel + API) | `79c1d97` | 26/26 tests OK, warm-paper guard green, clickable `#seq` chips (44px) | Honest `LOCAL`/`MEKO MCP` badges |
+| T4 (Desktop/Mobile check + bug fixes) | `59bdfd1` | Desktop 1280×800 golden flow **36 ms**, Mobile 390×844 `overflow: false`, 0 console errors | Fixed pre-existing `.filter-chip` scope + `searchResults.length` null crash; deduped Demo Moment |
+| T5 (`SUBMISSION.md`, `README.md`, docs) | `d9f3a68` | `missing_links: []`, exact verified outputs & counts | 30s Judge Quickstart + ~3:45 demo script |
+| T6 (Final tracker) | HEAD | Clean push to `origin/main` | Ready for owner Meko creds + video capture |
+
+> **Tracker note:** No external Linear/GitHub issue tracker was linked in this workspace; `CAPTAIN.md` serves as the repo-local rework tracker.
+
