@@ -88,7 +88,7 @@
     searchBannerText: document.getElementById("search-banner-text"),
     searchBannerClear: document.getElementById("search-banner-clear"),
 
-    filterChips: Array.from(document.querySelectorAll(".filter-chip")),
+    filterChips: Array.from(document.querySelectorAll(".filter-chip[data-kind]")),
     agentFilter: document.getElementById("agent-filter"),
 
     boardLoading: document.getElementById("board-loading"),
@@ -386,7 +386,12 @@
       els.memoryGrid.textContent = "";
       els.memoryGrid.hidden = true;
       els.boardEmpty.hidden = false;
-      if (hasSearch && state.searchResults.length === 0) {
+      if (state.searchPending) {
+        els.emptyTitle.textContent = `Searching for “${state.searchQuery}”…`;
+        els.emptyText.textContent = "Querying shared memory via recall().";
+        els.emptyDemoBtn.hidden = true;
+        els.emptyResetFiltersBtn.hidden = true;
+      } else if (hasSearch && Array.isArray(state.searchResults) && state.searchResults.length === 0) {
         els.emptyTitle.textContent = `No matches for “${state.searchQuery}”`;
         els.emptyText.textContent =
           "Try searching for a customer name (Ravi), item (rice), or keyword (Friday, bill, preference).";
@@ -596,7 +601,14 @@
     );
     if (els.demoMomentCallout && els.demoMomentText) {
       if (crossAgentReads.length > 0) {
-        const highlights = crossAgentReads.slice(-2).map((op) => {
+        const latestByAgent = new Map();
+        for (const op of crossAgentReads) {
+          if (op.agent !== "ui_search") {
+            latestByAgent.set(op.agent, op);
+          }
+        }
+        const sourceOps = latestByAgent.size > 0 ? Array.from(latestByAgent.values()) : crossAgentReads.slice(-2);
+        const highlights = sourceOps.map((op) => {
           const others = (op.source_agents || []).filter((src) => src !== op.agent).join(", ");
           const seqs = (op.matched_seqs || []).map((s) => `#${s}`).join(", ");
           return `${op.agent} read ${seqs} from ${others}`;
