@@ -237,6 +237,52 @@ class MekoBoundaryTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Datapack not found"):
                 meko.remember("bill_agent", "bill", "customer=Ravi due=200")
 
+    def test_meko_url_and_datapack_validation_and_secret_redaction(self):
+        import io
+        import urllib.request
+
+        class FakeResp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        # Reject non-https non-loopback endpoint schemes
+        bad_url_meko = MekoMemory(api_key="stub-key", datapack_id="pack-1", mcp_url="file:///etc/passwd")
+        with self.assertRaises(ValueError):
+            bad_url_meko.recall("Ravi")
+
+        # Reject path traversal characters in datapack_id for REST check
+        bad_pack_meko = MekoMemory(api_key="stub-key", datapack_id="../admin")
+        with self.assertRaises(ValueError):
+            bad_pack_meko.check_datapack()
+
+        # Redact token-like strings echoed inside MCP error messages
+        fake_token_like = "mko_tkn_" + "ExampleTokenValue123"
+        meko = MekoMemory(api_key="stub-key", datapack_id="pack-1")
+        with patch.object(
+            urllib.request,
+            "urlopen",
+            return_value=FakeResp(
+                f'{{"jsonrpc":"2.0","id":1,"error":{{"code":-32001,"message":"Bad token {fake_token_like}"}}}}'.encode("utf-8")
+            ),
+        ):
+            with self.assertRaises(RuntimeError) as ctx:
+                meko.recall("Ravi")
+        self.assertNotIn(fake_token_like, str(ctx.exception))
+        self.assertIn("[REDACTED]", str(ctx.exception))
+
+    def test_latest_tolerates_non_numeric_timestamp_fact(self):
+        from shop_memory.agents import latest
+        from shop_memory.memory import Memory
+
+        recs = [
+            Memory(agent="bill_agent", kind="preference", text="old ts=notanumber", seq=1),
+            Memory(agent="bill_agent", kind="preference", text="new ts=200", seq=2),
+        ]
+        self.assertEqual(latest(recs, "preference").seq, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

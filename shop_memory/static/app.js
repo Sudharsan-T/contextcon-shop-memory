@@ -27,7 +27,150 @@
     searchResults: null,
     searchPending: false,
     pendingRecords: [],
+    vizMode: "story",
+    vizStep: 0,
   };
+
+  const STORY_STEPS = [
+    {
+      num: "01",
+      shortTitle: "Bill saved",
+      shortSub: "bill_agent",
+      kind: "bill",
+      kindLabel: "Bill + Preference",
+      badgeClass: "badge--mint",
+      tool: "memory_add",
+      leftRole: "Writer agent",
+      leftName: "bill_agent",
+      leftTag: "create_bill()",
+      pipeOp: "memory_add",
+      pipeArrow: "→",
+      hubSeq: "#1, #2",
+      pipeRightOp: "portable facts",
+      pipeRightArrow: "→",
+      rightRole: "Outcome",
+      rightName: "Bill stored",
+      rightTag: "₹300 · ₹200 due",
+      title: "Ravi buys 5 rice on a Thursday promise",
+      body: "BillAgent saves a bill (#1) and a customer preference (#2) into shared memory. Plain-text key=value facts stay identical in LocalMemory and Meko Cloud MCP.",
+      targetSeq: 1,
+    },
+    {
+      num: "02",
+      shortTitle: "Correction",
+      shortSub: "bill_agent",
+      kind: "preference",
+      kindLabel: "Correction",
+      badgeClass: "badge--peach",
+      tool: "memory_add",
+      leftRole: "Writer agent",
+      leftName: "bill_agent",
+      leftTag: "correct_pay_day()",
+      pipeOp: "memory_add",
+      pipeArrow: "→",
+      hubSeq: "#3",
+      pipeRightOp: "newer ts=",
+      pipeRightArrow: "→",
+      rightRole: "Override",
+      rightName: "Pay day → Fri",
+      rightTag: "ts= wins",
+      title: "Ravi updates salary day to Friday",
+      body: "Instead of mutating history, BillAgent appends a timestamped correction (#3). Any reader sorting by ts= automatically prefers Friday over Thursday.",
+      targetSeq: 3,
+    },
+    {
+      num: "03",
+      shortTitle: "Stock read",
+      shortSub: "stock_agent",
+      kind: "stock_alert",
+      kindLabel: "Cross-agent read",
+      badgeClass: "badge--coral",
+      tool: "memory_search",
+      leftRole: "Reader agent",
+      leftName: "stock_agent",
+      leftTag: "check_stock('rice')",
+      pipeOp: "memory_search",
+      pipeArrow: "←",
+      hubSeq: "#1",
+      pipeRightOp: "8 left ≤ 10",
+      pipeRightArrow: "→",
+      rightRole: "Outcome",
+      rightName: "Alert saved",
+      rightTag: "Reserve 5",
+      title: "StockAgent learns rice demand from #1",
+      body: "Without BillAgent ever calling StockAgent, StockAgent queries shared memory, sees 5 rice sold to Ravi, flags low stock (8 left), and reserves 5 units (#4).",
+      targetSeq: 4,
+    },
+    {
+      num: "04",
+      shortTitle: "Thu hold",
+      shortSub: "reminder_agent",
+      kind: "decision",
+      kindLabel: "Held early",
+      badgeClass: "badge--peach",
+      tool: "memory_search",
+      leftRole: "Reader agent",
+      leftName: "reminder_agent",
+      leftTag: "remind('Ravi','Thu')",
+      pipeOp: "memory_search",
+      pipeArrow: "←",
+      hubSeq: "#1, #2, #3",
+      pipeRightOp: "Thu ≠ Fri",
+      pipeRightArrow: "→",
+      rightRole: "Decision",
+      rightName: "Hold nudge",
+      rightTag: "sent=false",
+      title: "Thursday check holds the reminder",
+      body: "ReminderAgent recalls #1, #2, and correction #3. Because today (Thursday) does not match Friday, it holds the ₹200 reminder and records decision #5.",
+      targetSeq: 5,
+    },
+    {
+      num: "05",
+      shortTitle: "Fri send",
+      shortSub: "reminder_agent",
+      kind: "decision",
+      kindLabel: "Sent on day",
+      badgeClass: "badge--sent",
+      tool: "memory_search",
+      leftRole: "Reader agent",
+      leftName: "reminder_agent",
+      leftTag: "remind('Ravi','Fri')",
+      pipeOp: "memory_search",
+      pipeArrow: "←",
+      hubSeq: "#1, #2, #3",
+      pipeRightOp: "Fri == Fri",
+      pipeRightArrow: "→",
+      rightRole: "Decision",
+      rightName: "Send ₹200",
+      rightTag: "evening delivery",
+      title: "Friday sends the right ₹200 reminder",
+      body: "On Friday, ReminderAgent reads the exact same shared facts, matches the corrected pay day and evening preference, sends the nudge, and logs decision #6.",
+      targetSeq: 6,
+    },
+    {
+      num: "06",
+      shortTitle: "Audit proof",
+      shortSub: "trace log",
+      kind: "decision",
+      kindLabel: "Verified handoff",
+      badgeClass: "badge--yellow",
+      tool: "ops()",
+      leftRole: "Audited flow",
+      leftName: "3 agents",
+      leftTag: "0 direct calls",
+      pipeOp: "read + write",
+      pipeArrow: "⇄",
+      hubSeq: "#1–#6",
+      pipeRightOp: "1:1 MCP map",
+      pipeRightArrow: "→",
+      rightRole: "Proof",
+      rightName: "Full trace",
+      rightTag: "LOCAL / MEKO",
+      title: "Every handoff is inspectable and honest",
+      body: "Inspect matched #seq chips, caller ← writer handoffs, and elapsed ms in the trace panel below. Export MEKO_API_KEY and MEKO_DATAPACK_ID to run the same graph on Meko Cloud.",
+      targetSeq: 1,
+    },
+  ];
 
   let searchDebounceTimer = null;
   let searchAbortController = null;
@@ -109,6 +252,32 @@
     demoMomentText: document.getElementById("demo-moment-text"),
     traceEmpty: document.getElementById("trace-empty"),
     traceList: document.getElementById("trace-list"),
+
+    vizModeBtns: Array.from(document.querySelectorAll("[data-viz-mode]")),
+    vizLiveCount: document.getElementById("viz-live-count"),
+    vizStatusChip: document.getElementById("viz-status-chip"),
+    vizStepper: document.getElementById("viz-stepper"),
+    vizLeftRole: document.getElementById("viz-left-role"),
+    vizLeftName: document.getElementById("viz-left-name"),
+    vizLeftTag: document.getElementById("viz-left-tag"),
+    vizPipeOp: document.getElementById("viz-pipe-op"),
+    vizPipeArrow: document.getElementById("viz-pipe-arrow"),
+    vizHubTitle: document.getElementById("viz-hub-title"),
+    vizHubSeq: document.getElementById("viz-hub-seq"),
+    vizPipeRightOp: document.getElementById("viz-pipe-right-op"),
+    vizPipeRightArrow: document.getElementById("viz-pipe-right-arrow"),
+    vizRightRole: document.getElementById("viz-right-role"),
+    vizRightName: document.getElementById("viz-right-name"),
+    vizRightTag: document.getElementById("viz-right-tag"),
+    vizStepBadge: document.getElementById("viz-step-badge"),
+    vizCaptionKind: document.getElementById("viz-caption-kind"),
+    vizCaptionTool: document.getElementById("viz-caption-tool"),
+    vizCaptionTitle: document.getElementById("viz-caption-title"),
+    vizCaptionBody: document.getElementById("viz-caption-body"),
+    vizPrevBtn: document.getElementById("viz-prev-btn"),
+    vizNextBtn: document.getElementById("viz-next-btn"),
+    vizRunLiveBtn: document.getElementById("viz-run-live-btn"),
+    vizInspectBtn: document.getElementById("viz-inspect-btn"),
 
     recordDialog: document.getElementById("record-dialog"),
     recordDialogMeta: document.getElementById("record-dialog-meta"),
@@ -700,8 +869,145 @@
     }
   }
 
+  function getCenterpieceSteps() {
+    const isMeko = state.backend === "meko";
+    if (state.vizMode === "live" && state.trace.length > 0) {
+      return state.trace.slice(0, 8).map((op, i) => {
+        const isRead = op.op === "recall";
+        const seqs = (op.matched_seqs || []).map((s) => `#${s}`).join(", ") || "none";
+        const writers = (op.source_agents || []).join(", ") || "none";
+        return {
+          num: String(op.op_id || i + 1).padStart(2, "0"),
+          shortTitle: isRead ? "Read" : op.detail || "Write",
+          shortSub: op.agent,
+          badgeClass: isRead ? "badge--peach" : "badge--mint",
+          kindLabel: isRead ? "Recall op" : "Remember op",
+          tool: op.mcp_tool || (isRead ? "memory_search" : "memory_add"),
+          leftRole: isRead ? "Reader agent" : "Writer agent",
+          leftName: op.agent,
+          leftTag: op.op,
+          pipeOp: op.mcp_tool || op.op,
+          pipeArrow: isRead ? "←" : "→",
+          hubSeq: seqs,
+          pipeRightOp: `${Number(op.elapsed_ms || 0).toFixed(2)} ms`,
+          pipeRightArrow: "→",
+          rightRole: isRead ? "Source writer(s)" : "Saved kind",
+          rightName: isRead ? writers : op.detail || "memory",
+          rightTag: isMeko ? "MEKO MCP" : "LOCAL",
+          title: isRead
+            ? `${op.agent} searched “${op.detail}”`
+            : `${op.agent} wrote ${op.detail} (${seqs})`,
+          body: isRead
+            ? `Returned ${op.result_count} record(s) [${seqs}] authored by [${writers}] via ${isMeko ? "live Meko MCP memory_search" : "local mirror of memory_search"}.`
+            : `Persisted record ${seqs} into ${isMeko ? "Meko Cloud MCP" : "in-process LocalMemory"} so other agents can immediately recall it.`,
+          targetSeq: (op.matched_seqs || [])[0] || null,
+        };
+      });
+    }
+    return STORY_STEPS;
+  }
+
+  function renderCenterpiece() {
+    if (!els.vizStepper) return;
+    const isMeko = state.backend === "meko";
+    const liveOpsCount = (state.trace || []).length;
+    if (els.vizLiveCount) els.vizLiveCount.textContent = String(liveOpsCount);
+
+    for (const btn of els.vizModeBtns) {
+      const mode = btn.dataset.vizMode;
+      const active = mode === state.vizMode;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+      if (mode === "live") {
+        btn.disabled = liveOpsCount === 0;
+        btn.title = liveOpsCount === 0 ? "Run Ravi story or save a record to populate live ops" : "Step through real recorded operations";
+      }
+    }
+
+    if (state.vizMode === "live" && liveOpsCount === 0) {
+      state.vizMode = "story";
+    }
+
+    const steps = getCenterpieceSteps();
+    if (state.vizStep >= steps.length) state.vizStep = steps.length - 1;
+    if (state.vizStep < 0) state.vizStep = 0;
+
+    if (els.vizStatusChip) {
+      if (state.vizMode === "live") {
+        els.vizStatusChip.textContent = isMeko ? "Live · Meko MCP" : "Live · Local trace";
+        els.vizStatusChip.className = "badge badge--mint";
+      } else if (state.records.length > 0) {
+        els.vizStatusChip.textContent = isMeko ? "Story + Live Meko" : "Story + Live data";
+        els.vizStatusChip.className = "badge badge--yellow";
+      } else {
+        els.vizStatusChip.textContent = "Preview guide";
+        els.vizStatusChip.className = "badge badge--peach";
+      }
+    }
+
+    els.vizStepper.textContent = "";
+    steps.forEach((step, idx) => {
+      const li = document.createElement("li");
+      const btn = el("button", "step-node");
+      btn.type = "button";
+      if (idx === state.vizStep) {
+        btn.classList.add("is-active");
+        btn.setAttribute("aria-current", "step");
+      } else if (idx < state.vizStep) {
+        btn.classList.add("is-visited");
+      }
+      btn.appendChild(el("span", "step-num", step.num));
+      const label = el("span", "step-label");
+      label.appendChild(el("strong", "", step.shortTitle));
+      label.appendChild(el("span", "", step.shortSub));
+      btn.appendChild(label);
+      btn.addEventListener("click", () => {
+        state.vizStep = idx;
+        renderCenterpiece();
+      });
+      li.appendChild(btn);
+      els.vizStepper.appendChild(li);
+    });
+
+    const cur = steps[state.vizStep];
+    if (!cur) return;
+    els.vizLeftRole.textContent = cur.leftRole;
+    els.vizLeftName.textContent = cur.leftName;
+    els.vizLeftTag.textContent = cur.leftTag;
+    els.vizPipeOp.textContent = cur.pipeOp;
+    els.vizPipeArrow.textContent = cur.pipeArrow;
+    els.vizHubTitle.textContent = isMeko ? "Meko Cloud" : "Local Store";
+    els.vizHubSeq.textContent = cur.hubSeq;
+    els.vizPipeRightOp.textContent = cur.pipeRightOp;
+    els.vizPipeRightArrow.textContent = cur.pipeRightArrow;
+    els.vizRightRole.textContent = cur.rightRole;
+    els.vizRightName.textContent = cur.rightName;
+    els.vizRightTag.textContent = cur.rightTag;
+
+    els.vizStepBadge.textContent = `Step ${String(state.vizStep + 1).padStart(2, "0")} / ${String(steps.length).padStart(2, "0")}`;
+    els.vizCaptionKind.textContent = cur.kindLabel;
+    els.vizCaptionKind.className = `badge ${cur.badgeClass}`;
+    els.vizCaptionTool.textContent = cur.tool;
+    els.vizCaptionTitle.textContent = cur.title;
+    els.vizCaptionBody.textContent = cur.body;
+
+    els.vizPrevBtn.disabled = state.vizStep <= 0;
+    els.vizNextBtn.disabled = state.vizStep >= steps.length - 1;
+
+    const matchedRec = cur.targetSeq ? state.records.find((r) => r.seq === cur.targetSeq) : null;
+    if (matchedRec) {
+      els.vizInspectBtn.hidden = false;
+      els.vizInspectBtn.textContent = `Inspect #${matchedRec.seq}`;
+      els.vizInspectBtn.dataset.inspectSeq = String(matchedRec.seq);
+    } else {
+      els.vizInspectBtn.hidden = true;
+      delete els.vizInspectBtn.dataset.inspectSeq;
+    }
+  }
+
   function renderAll() {
     renderHeaderAndMetrics();
+    renderCenterpiece();
     renderBoard();
     renderTrace();
     renderSnapshot();
@@ -783,6 +1089,7 @@
       state.searchPending = false;
       renderBoard();
       renderTrace();
+      renderCenterpiece();
     } catch (err) {
       if (err && err.name === "AbortError") return;
       state.searchPending = false;
@@ -1201,9 +1508,90 @@
     // Demo + retry + dismiss
     els.runDemoBtn.addEventListener("click", () => runDemo(els.runDemoBtn));
     els.emptyDemoBtn.addEventListener("click", () => runDemo(els.emptyDemoBtn));
+    if (els.vizRunLiveBtn) {
+      els.vizRunLiveBtn.addEventListener("click", () => runDemo(els.vizRunLiveBtn));
+    }
     els.retryStateBtn.addEventListener("click", loadState);
     els.dismissResultBtn.addEventListener("click", () => {
       els.resultCard.hidden = true;
+    });
+
+    // Centerpiece interactive stepper + mode toggles + decision paths
+    els.vizModeBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.vizMode;
+        if (mode === "live" && state.trace.length === 0) return;
+        state.vizMode = mode;
+        state.vizStep = 0;
+        renderCenterpiece();
+      });
+    });
+    if (els.vizPrevBtn) {
+      els.vizPrevBtn.addEventListener("click", () => {
+        state.vizStep = Math.max(0, state.vizStep - 1);
+        renderCenterpiece();
+      });
+    }
+    if (els.vizNextBtn) {
+      els.vizNextBtn.addEventListener("click", () => {
+        const steps = getCenterpieceSteps();
+        state.vizStep = Math.min(steps.length - 1, state.vizStep + 1);
+        renderCenterpiece();
+      });
+    }
+    if (els.vizInspectBtn) {
+      els.vizInspectBtn.addEventListener("click", () => {
+        const seq = Number(els.vizInspectBtn.dataset.inspectSeq);
+        const rec = state.records.find((r) => r.seq === seq);
+        if (rec) openRecordDialog(rec, els.vizInspectBtn);
+      });
+    }
+    if (els.vizStepper) {
+      els.vizStepper.addEventListener("keydown", (event) => {
+        const steps = getCenterpieceSteps();
+        if (event.key === "ArrowRight") {
+          event.preventDefault();
+          state.vizStep = Math.min(steps.length - 1, state.vizStep + 1);
+          renderCenterpiece();
+          const btns = els.vizStepper.querySelectorAll(".step-node");
+          if (btns[state.vizStep]) btns[state.vizStep].focus();
+        } else if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          state.vizStep = Math.max(0, state.vizStep - 1);
+          renderCenterpiece();
+          const btns = els.vizStepper.querySelectorAll(".step-node");
+          if (btns[state.vizStep]) btns[state.vizStep].focus();
+        } else if (event.key === "Home") {
+          event.preventDefault();
+          state.vizStep = 0;
+          renderCenterpiece();
+          const btns = els.vizStepper.querySelectorAll(".step-node");
+          if (btns[0]) btns[0].focus();
+        } else if (event.key === "End") {
+          event.preventDefault();
+          state.vizStep = steps.length - 1;
+          renderCenterpiece();
+          const btns = els.vizStepper.querySelectorAll(".step-node");
+          if (btns[state.vizStep]) btns[state.vizStep].focus();
+        }
+      });
+    }
+    document.querySelectorAll("[data-jump-step]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Math.max(0, Number(btn.dataset.jumpStep) - 1);
+        state.vizMode = "story";
+        state.vizStep = Math.min(STORY_STEPS.length - 1, idx);
+        renderCenterpiece();
+        const tabId = btn.dataset.openTab;
+        if (tabId) {
+          const tab = document.getElementById(tabId);
+          if (tab) selectTab(tab);
+        }
+        const centerpiece = document.getElementById("centerpiece");
+        if (centerpiece) {
+          centerpiece.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      });
     });
 
     // Dialog open/close + focus restore

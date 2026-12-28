@@ -10,6 +10,16 @@ from __future__ import annotations
 import time
 
 
+def _record_ts_key(record) -> int:
+    raw = record.facts.get("ts")
+    if raw is None:
+        return record.seq
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return record.seq
+
+
 def latest(records, kind):
     """Newest record of one kind. A correction wins over an old fact.
 
@@ -19,7 +29,7 @@ def latest(records, kind):
     matches = [r for r in records if r.kind == kind]
     if not matches:
         return None
-    return max(matches, key=lambda r: int(r.facts.get("ts", r.seq)))
+    return max(matches, key=_record_ts_key)
 
 
 class BillAgent:

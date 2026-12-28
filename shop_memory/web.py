@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import threading
+import time
 import urllib.error
+from collections import deque
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -29,10 +32,29 @@ from .memory import (
     MekoMemory,
     MekoNotConfigured,
     make_memory,
+    redact_secrets,
 )
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_BODY_BYTES = 64 * 1024
+MAX_PATH_BYTES = 2048
+MAX_SEARCH_LEN = 200
+MAX_LOCAL_RECORDS = 500
+RATE_WINDOW_SECONDS = 60.0
+DEFAULT_READ_RATE_LIMIT = 240
+DEFAULT_WRITE_RATE_LIMIT = 60
+CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self'; "
+    "img-src 'self' data:; "
+    "font-src 'self'; "
+    "connect-src 'self'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "object-src 'none'"
+)
 ALLOWED_STATIC_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -76,7 +98,16 @@ def _serialize_op(op: MemoryOp) -> dict[str, Any]:
 
 
 def _latest_by_ts(records: list[Memory]) -> Memory:
-    return max(records, key=lambda r: int(r.facts.get("ts", r.seq)))
+    def _key(r: Memory) -> int:
+        raw = r.facts.get("ts")
+        if raw is None:
+            return r.seq
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            return r.seq
+
+    return max(records, key=_key)
 
 
 def _build_summary(records: list[Memory]) -> dict[str, Any]:
@@ -178,6 +209,8 @@ def _require_text(
         raise ValueError(f"{label} cannot be empty.")
     if len(value) > 80:
         raise ValueError(f"{label} must be 80 characters or fewer.")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise ValueError(f"{label} contains invalid control characters.")
     if "=" in value:
         raise ValueError(f"{label} cannot contain '='.")
     if not allow_spaces and any(ch.isspace() for ch in value):
@@ -210,12 +243,71 @@ def _require_int(
     return num
 
 
+class _RateLimiter:
+    """Thread-safe in-memory sliding-window rate limiter keyed by client + bucket."""
+
+    def __init__(self, read_limit: int, write_limit: int, window_seconds: float = RATE_WINDOW_SECONDS) -> None:
+        self.read_limit = read_limit
+        self.write_limit = write_limit
+        self.window_seconds = window_seconds
+        self._hits: dict[tuple[str, str], deque[float]] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, client_ip: str, bucket: str) -> tuple[bool, int]:
+        limit = self.write_limit if bucket == "write" else self.read_limit
+        if limit <= 0:
+            return True, 0
+        now = time.monotonic()
+        cutoff = now - self.window_seconds
+        key = (client_ip or "unknown", bucket)
+        with self._lock:
+            q = self._hits.setdefault(key, deque())
+            while q and q[0] <= cutoff:
+                q.popleft()
+            if len(q) >= limit:
+                retry_after = max(1, int(self.window_seconds - (now - q[0])) + 1)
+                return False, retry_after
+            q.append(now)
+            # Keep memory bounded if many unique client keys appear.
+            if len(self._hits) > 2048:
+                stale = [k for k, v in self._hits.items() if not v or v[-1] <= cutoff]
+                for k in stale:
+                    del self._hits[k]
+            return True, 0
+
+
+def _parse_allowed_origins() -> set[str]:
+    raw = os.environ.get("ALLOWED_ORIGINS", "")
+    origins: set[str] = set()
+    for part in raw.split(","):
+        item = part.strip().rstrip("/").lower()
+        if not item or item == "*":
+            continue
+        parsed = urlparse(item)
+        if parsed.scheme in ("http", "https") and parsed.netloc:
+            origins.add(f"{parsed.scheme}://{parsed.netloc}")
+    return origins
+
+
+class _HttpStatusError(Exception):
+    def __init__(self, status: HTTPStatus, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
 class ShopApp:
     """Thread-safe wrapper around the active shared memory store."""
 
     def __init__(self, memory: LocalMemory | MekoMemory | None = None) -> None:
         self.memory: LocalMemory | MekoMemory = memory if memory is not None else make_memory()
         self.lock = threading.Lock()
+
+    def _guard_local_capacity(self) -> None:
+        if isinstance(self.memory, LocalMemory) and len(self.memory.records) >= MAX_LOCAL_RECORDS:
+            raise ValueError(
+                f"Local store limit ({MAX_LOCAL_RECORDS} records) reached. Reset local store to continue."
+            )
 
     def _state_unlocked(self) -> dict[str, Any]:
         records = self.memory.all()
@@ -249,6 +341,7 @@ class ShopApp:
         pay_day = _require_text(payload, "pay_day", "Pay day", allow_spaces=False)
         delivery = _require_text(payload, "delivery", "Delivery window", allow_spaces=False)
         with self.lock:
+            self._guard_local_capacity()
             result = BillAgent(self.memory).create_bill(
                 customer=customer,
                 item=item,
@@ -264,6 +357,7 @@ class ShopApp:
         customer = _require_text(payload, "customer", "Customer name", allow_spaces=False)
         new_day = _require_text(payload, "new_day", "New pay day", allow_spaces=False)
         with self.lock:
+            self._guard_local_capacity()
             result = BillAgent(self.memory).correct_pay_day(customer=customer, new_day=new_day)
             return {
                 "action": "correct_pay_day",
@@ -279,6 +373,7 @@ class ShopApp:
             payload, "low_at", "Low threshold", minimum=0, maximum=1_000_000
         )
         with self.lock:
+            self._guard_local_capacity()
             result = StockAgent(self.memory).check_stock(item=item, stock_left=stock_left, low_at=low_at)
             return {"action": "check_stock", "result": result, "state": self._state_unlocked()}
 
@@ -286,6 +381,7 @@ class ShopApp:
         customer = _require_text(payload, "customer", "Customer name", allow_spaces=False)
         today = _require_text(payload, "today", "Today", allow_spaces=False)
         with self.lock:
+            self._guard_local_capacity()
             result = ReminderAgent(self.memory).remind(customer=customer, today=today)
             return {"action": "remind", "result": result, "state": self._state_unlocked()}
 
@@ -327,6 +423,10 @@ class ShopApp:
         cleaned = query.strip()
         if not cleaned:
             raise ValueError("Enter a search query.")
+        if len(cleaned) > MAX_SEARCH_LEN:
+            raise ValueError(f"Search query must be {MAX_SEARCH_LEN} characters or fewer.")
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
+            raise ValueError("Search query contains invalid control characters.")
         bounded_limit = max(1, min(limit, 50))
         with self.lock:
             results = self.memory.recall(cleaned, limit=bounded_limit, agent="ui_search")
@@ -349,33 +449,93 @@ class ShopApp:
             return {"action": "reset", "state": self._state_unlocked()}
 
 
-def _make_handler(app: ShopApp) -> type[BaseHTTPRequestHandler]:
+def _make_handler(
+    app: ShopApp,
+    limiter: _RateLimiter,
+    allowed_origins: set[str],
+) -> type[BaseHTTPRequestHandler]:
     class ShopHandler(BaseHTTPRequestHandler):
-        server_version = "ShopMemoryWeb/1.0"
+        server_version = "ShopMemory"
+        sys_version = ""
+        timeout = 15
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             # Keep server output concise unless debugging.
             pass
 
-        def _send_json(self, status: int, body: dict[str, Any]) -> None:
-            data = json.dumps(body).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
+        def _origin_allowed(self, origin: str) -> tuple[bool, str]:
+            norm = origin.strip().rstrip("/").lower()
+            parsed = urlparse(norm)
+            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                return False, ""
+            canonical = f"{parsed.scheme}://{parsed.netloc}"
+            host_header = (self.headers.get("Host") or "").strip().lower()
+            if host_header and parsed.netloc == host_header:
+                return True, canonical
+            if canonical in allowed_origins:
+                return True, canonical
+            return False, ""
+
+        def _send_security_headers(self, cors_origin: str | None = None) -> None:
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.end_headers()
-            self.wfile.write(data)
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Content-Security-Policy", CSP_POLICY)
+            if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https":
+                self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+            if cors_origin:
+                self.send_header("Access-Control-Allow-Origin", cors_origin)
+                self.send_header("Vary", "Origin")
+
+        def _send_json(
+            self,
+            status: int,
+            body: dict[str, Any],
+            *,
+            extra_headers: dict[str, str] | None = None,
+            cors_origin: str | None = None,
+        ) -> None:
+            data = json.dumps(body).encode("utf-8")
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                if extra_headers:
+                    for k, v in extra_headers.items():
+                        self.send_header(k, v)
+                self._send_security_headers(cors_origin=cors_origin)
+                self.end_headers()
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
         def _send_file(self, path: Path, content_type: str) -> None:
             data = path.read_bytes()
-            self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.end_headers()
-            self.wfile.write(data)
+            try:
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self._send_security_headers()
+                self.end_headers()
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def _check_rate_limit(self, bucket: str) -> None:
+            client_ip = self.client_address[0] if self.client_address else "unknown"
+            ok, retry_after = limiter.allow(client_ip, bucket)
+            if not ok:
+                self._send_json(
+                    HTTPStatus.TOO_MANY_REQUESTS,
+                    {"error": "Too many requests. Please wait a moment and try again."},
+                    extra_headers={"Retry-After": str(retry_after)},
+                )
+                raise _HttpStatusError(HTTPStatus.TOO_MANY_REQUESTS, "rate_limited")
 
         def _read_json(self) -> dict[str, Any]:
             raw_len = self.headers.get("Content-Length", "0")
@@ -384,10 +544,18 @@ def _make_handler(app: ShopApp) -> type[BaseHTTPRequestHandler]:
             except ValueError as exc:
                 raise ValueError("Invalid Content-Length header.") from exc
             if length < 0 or length > MAX_BODY_BYTES:
-                raise ValueError("Request body is too large.")
+                raise _HttpStatusError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "Request body is too large.")
             if length == 0:
                 return {}
+            ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+            if ctype and ctype != "application/json":
+                raise _HttpStatusError(
+                    HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                    "Content-Type must be application/json.",
+                )
             body = self.rfile.read(length)
+            if len(body) != length:
+                raise ValueError("Incomplete request body.")
             try:
                 parsed = json.loads(body.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -397,29 +565,58 @@ def _make_handler(app: ShopApp) -> type[BaseHTTPRequestHandler]:
             return parsed
 
         def _handle_error(self, exc: Exception) -> None:
-            if isinstance(exc, ValueError):
-                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            if isinstance(exc, _HttpStatusError):
+                if exc.status == HTTPStatus.TOO_MANY_REQUESTS:
+                    return
+                self._send_json(exc.status, {"error": exc.message})
+            elif isinstance(exc, ValueError):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": redact_secrets(str(exc))})
             elif isinstance(exc, MekoNotConfigured):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             elif isinstance(exc, urllib.error.URLError):
                 self._send_json(
                     HTTPStatus.BAD_GATEWAY,
-                    {"error": f"Could not reach Meko Cloud: {exc.reason}"},
+                    {"error": "Could not reach Meko Cloud."},
                 )
             elif isinstance(exc, RuntimeError):
-                self._send_json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
+                self._send_json(
+                    HTTPStatus.BAD_GATEWAY,
+                    {"error": redact_secrets(str(exc))},
+                )
             else:
                 self._send_json(
                     HTTPStatus.INTERNAL_SERVER_ERROR,
                     {"error": "Unexpected server error while handling request."},
                 )
 
+        def do_OPTIONS(self) -> None:  # noqa: N802
+            origin = self.headers.get("Origin")
+            if not origin:
+                self.send_response(HTTPStatus.NO_CONTENT)
+                self._send_security_headers()
+                self.end_headers()
+                return
+            allowed, canonical = self._origin_allowed(origin)
+            if not allowed:
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "Origin not allowed."})
+                return
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Max-Age", "300")
+            self._send_security_headers(cors_origin=canonical)
+            self.end_headers()
+
         def do_GET(self) -> None:  # noqa: N802
+            if len(self.path) > MAX_PATH_BYTES:
+                self._send_json(HTTPStatus.REQUEST_URI_TOO_LONG, {"error": "Request URI is too long."})
+                return
             parsed = urlparse(self.path)
             path = parsed.path
 
             if path == "/favicon.ico":
                 self.send_response(HTTPStatus.NO_CONTENT)
+                self._send_security_headers()
                 self.end_headers()
                 return
 
@@ -450,11 +647,19 @@ def _make_handler(app: ShopApp) -> type[BaseHTTPRequestHandler]:
                 return
 
             try:
+                origin = self.headers.get("Origin")
+                cors_origin = None
+                if origin:
+                    allowed, canonical = self._origin_allowed(origin)
+                    if allowed:
+                        cors_origin = canonical
                 if path == "/api/health":
-                    self._send_json(HTTPStatus.OK, {"ok": True, "backend": app.memory.name})
+                    self._send_json(HTTPStatus.OK, {"ok": True, "backend": app.memory.name}, cors_origin=cors_origin)
                 elif path == "/api/state":
-                    self._send_json(HTTPStatus.OK, app.state())
+                    self._check_rate_limit("read")
+                    self._send_json(HTTPStatus.OK, app.state(), cors_origin=cors_origin)
                 elif path == "/api/search":
+                    self._check_rate_limit("write")
                     qs = parse_qs(parsed.query)
                     query = (qs.get("q") or [""])[0]
                     raw_limit = (qs.get("limit") or ["10"])[0]
@@ -462,29 +667,40 @@ def _make_handler(app: ShopApp) -> type[BaseHTTPRequestHandler]:
                         limit = int(raw_limit)
                     except ValueError as exc:
                         raise ValueError("limit must be a whole number.") from exc
-                    self._send_json(HTTPStatus.OK, app.search(query, limit=limit))
+                    self._send_json(HTTPStatus.OK, app.search(query, limit=limit), cors_origin=cors_origin)
                 else:
                     self._send_json(HTTPStatus.NOT_FOUND, {"error": "Route not found."})
             except Exception as exc:  # noqa: BLE001
                 self._handle_error(exc)
 
         def do_POST(self) -> None:  # noqa: N802
+            if len(self.path) > MAX_PATH_BYTES:
+                self._send_json(HTTPStatus.REQUEST_URI_TOO_LONG, {"error": "Request URI is too long."})
+                return
             parsed = urlparse(self.path)
             path = parsed.path
             try:
+                origin = self.headers.get("Origin")
+                cors_origin = None
+                if origin:
+                    allowed, canonical = self._origin_allowed(origin)
+                    if not allowed:
+                        raise _HttpStatusError(HTTPStatus.FORBIDDEN, "Origin not allowed.")
+                    cors_origin = canonical
+                self._check_rate_limit("write")
                 payload = self._read_json()
                 if path == "/api/bill":
-                    self._send_json(HTTPStatus.OK, app.create_bill(payload))
+                    self._send_json(HTTPStatus.OK, app.create_bill(payload), cors_origin=cors_origin)
                 elif path == "/api/correction":
-                    self._send_json(HTTPStatus.OK, app.correct_pay_day(payload))
+                    self._send_json(HTTPStatus.OK, app.correct_pay_day(payload), cors_origin=cors_origin)
                 elif path == "/api/stock":
-                    self._send_json(HTTPStatus.OK, app.check_stock(payload))
+                    self._send_json(HTTPStatus.OK, app.check_stock(payload), cors_origin=cors_origin)
                 elif path == "/api/remind":
-                    self._send_json(HTTPStatus.OK, app.remind(payload))
+                    self._send_json(HTTPStatus.OK, app.remind(payload), cors_origin=cors_origin)
                 elif path == "/api/demo":
-                    self._send_json(HTTPStatus.OK, app.run_demo())
+                    self._send_json(HTTPStatus.OK, app.run_demo(), cors_origin=cors_origin)
                 elif path == "/api/reset":
-                    self._send_json(HTTPStatus.OK, app.reset())
+                    self._send_json(HTTPStatus.OK, app.reset(), cors_origin=cors_origin)
                 else:
                     self._send_json(HTTPStatus.NOT_FOUND, {"error": "Route not found."})
             except Exception as exc:  # noqa: BLE001
@@ -497,10 +713,15 @@ def create_server(
     host: str = "127.0.0.1",
     port: int = 8000,
     memory: LocalMemory | MekoMemory | None = None,
+    *,
+    rate_limit_read: int = DEFAULT_READ_RATE_LIMIT,
+    rate_limit_write: int = DEFAULT_WRITE_RATE_LIMIT,
 ) -> ThreadingHTTPServer:
     """Create the HTTP server bound to host:port using the provided or default memory."""
     app = ShopApp(memory=memory)
-    return ThreadingHTTPServer((host, port), _make_handler(app))
+    limiter = _RateLimiter(read_limit=rate_limit_read, write_limit=rate_limit_write)
+    allowed_origins = _parse_allowed_origins()
+    return ThreadingHTTPServer((host, port), _make_handler(app, limiter, allowed_origins))
 
 
 def main(argv: list[str] | None = None) -> None:

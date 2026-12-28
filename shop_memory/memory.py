@@ -24,11 +24,39 @@ import json
 import os
 import re
 import time
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 
 MEKO_MCP_URL = "https://mcp.mekodata.ai/mcp"
 MEKO_REST_BASE = "https://api.mekodata.ai/api/v1"
+
+_SECRET_PATTERNS = (
+    re.compile(r"mko_tkn_[A-Za-z0-9_\-]+"),
+    re.compile(r"(?i)bearer\s+[A-Za-z0-9_\-\.]{8,}"),
+)
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+_SAFE_DATAPACK_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def redact_secrets(text: str) -> str:
+    """Scrub token-like values from error strings before logging or returning."""
+    out = str(text)
+    for pat in _SECRET_PATTERNS:
+        out = pat.sub("[REDACTED]", out)
+    return out
+
+
+def _validate_endpoint_url(url: str) -> str:
+    """Allow https endpoints, or http strictly for loopback test hosts."""
+    parsed = urllib.parse.urlparse(url)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    if scheme == "https" and host:
+        return url
+    if scheme == "http" and host in _LOOPBACK_HOSTS:
+        return url
+    raise ValueError("Meko endpoint URL must use https (or loopback http for local tests).")
 
 
 @dataclass
@@ -176,6 +204,7 @@ class MekoMemory:
 
     def _call_tool(self, tool: str, arguments: dict) -> dict:
         self._require_config()
+        endpoint = _validate_endpoint_url(self.mcp_url)
         payload = {
             "jsonrpc": "2.0",
             "id": 1,
@@ -183,7 +212,7 @@ class MekoMemory:
             "params": {"name": tool, "arguments": arguments},
         }
         request = urllib.request.Request(
-            self.mcp_url,
+            endpoint,
             data=json.dumps(payload).encode("utf-8"),
             headers={
                 "Authorization": f"Bearer {self.api_key}",
@@ -197,7 +226,7 @@ class MekoMemory:
             raw = response.read().decode("utf-8", "replace")
         parsed = _parse_mcp_response(raw)
         if isinstance(parsed.get("error"), dict):
-            msg = parsed["error"].get("message") or str(parsed["error"])
+            msg = redact_secrets(parsed["error"].get("message") or str(parsed["error"]))
             raise RuntimeError(f"Meko MCP error: {msg}")
         result_obj = parsed.get("result")
         if isinstance(result_obj, dict) and result_obj.get("isError"):
@@ -206,7 +235,7 @@ class MekoMemory:
                 (str(part.get("text")) for part in content if isinstance(part, dict) and part.get("text")),
                 "Meko tool returned an error.",
             )
-            raise RuntimeError(f"Meko MCP tool error: {msg}")
+            raise RuntimeError(f"Meko MCP tool error: {redact_secrets(msg)}")
         return parsed
 
     def remember(self, agent: str, kind: str, text: str) -> Memory:
@@ -294,8 +323,12 @@ class MekoMemory:
     def check_datapack(self) -> dict:
         """Read the datapack through the REST API to prove the key works."""
         self._require_config()
+        if not _SAFE_DATAPACK_RE.match(self.datapack_id):
+            raise ValueError("MEKO_DATAPACK_ID contains unexpected characters.")
+        safe_id = urllib.parse.quote(self.datapack_id, safe="")
+        url = _validate_endpoint_url(f"{MEKO_REST_BASE}/datapacks/{safe_id}")
         request = urllib.request.Request(
-            f"{MEKO_REST_BASE}/datapacks/{self.datapack_id}",
+            url,
             headers={
                 "Authorization": f"Bearer {self.api_key}",
                 "User-Agent": "contextcon-shop-memory/1.0",

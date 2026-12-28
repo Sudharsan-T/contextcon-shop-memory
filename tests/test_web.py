@@ -245,6 +245,135 @@ class WebFrontendTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=5)
 
+    def test_security_headers_and_csp_on_html_and_api(self):
+        req = urllib.request.Request(f"{self.base_url}/")
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            headers = {k.lower(): v for k, v in resp.headers.items()}
+        self.assertEqual(headers.get("x-content-type-options"), "nosniff")
+        self.assertEqual(headers.get("x-frame-options"), "DENY")
+        self.assertEqual(headers.get("referrer-policy"), "no-referrer")
+        self.assertIn("frame-ancestors 'none'", headers.get("content-security-policy", ""))
+        self.assertIn("script-src 'self'", headers.get("content-security-policy", ""))
+        self.assertEqual(headers.get("cross-origin-opener-policy"), "same-origin")
+        self.assertEqual(headers.get("cross-origin-resource-policy"), "same-origin")
+        self.assertNotEqual(headers.get("access-control-allow-origin"), "*")
+
+        # HSTS emitted when behind HTTPS proxy
+        req_https = urllib.request.Request(
+            f"{self.base_url}/api/health",
+            headers={"X-Forwarded-Proto": "https"},
+        )
+        with urllib.request.urlopen(req_https, timeout=5) as resp:
+            self.assertIn("max-age=", resp.headers.get("Strict-Transport-Security", ""))
+
+    def test_cross_origin_post_and_bad_content_type_rejected(self):
+        # Cross-origin POST blocked with 403
+        req = urllib.request.Request(
+            f"{self.base_url}/api/demo",
+            data=b"{}",
+            headers={"Content-Type": "application/json", "Origin": "https://evil.example"},
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(req, timeout=5)
+        with ctx.exception as err:
+            self.assertEqual(err.code, 403)
+
+        # Cross-origin OPTIONS preflight blocked with 403
+        opt = urllib.request.Request(
+            f"{self.base_url}/api/demo",
+            headers={"Origin": "https://evil.example"},
+            method="OPTIONS",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(opt, timeout=5)
+        with ctx.exception as err:
+            self.assertEqual(err.code, 403)
+
+        # Non-JSON Content-Type rejected with 415
+        bad_ct = urllib.request.Request(
+            f"{self.base_url}/api/bill",
+            data=b"customer=Ravi",
+            headers={"Content-Type": "text/plain"},
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(bad_ct, timeout=5)
+        with ctx.exception as err:
+            self.assertEqual(err.code, 415)
+
+    def test_control_chars_and_oversized_search_rejected(self):
+        status, _, _ = self._request(
+            "/api/bill",
+            method="POST",
+            payload={
+                "customer": "Ravi\nAdmin",
+                "item": "rice",
+                "qty": 1,
+                "price_each": 10,
+                "paid": 0,
+                "pay_day": "Friday",
+                "delivery": "evening",
+            },
+        )
+        self.assertEqual(status, 400)
+
+        long_q = "a" * 250
+        status, _, _ = self._request(f"/api/search?q={long_q}")
+        self.assertEqual(status, 400)
+
+    def test_rate_limiting_returns_429_with_retry_after(self):
+        server = create_server(
+            host="127.0.0.1",
+            port=0,
+            memory=LocalMemory(),
+            rate_limit_read=2,
+            rate_limit_write=1,
+        )
+        host, port = server.server_address[:2]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with urllib.request.urlopen(f"http://{host}:{port}/api/state", timeout=5) as r:
+                self.assertEqual(r.status, 200)
+            with urllib.request.urlopen(f"http://{host}:{port}/api/state", timeout=5) as r:
+                self.assertEqual(r.status, 200)
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(f"http://{host}:{port}/api/state", timeout=5)
+            with ctx.exception as err:
+                self.assertEqual(err.code, 429)
+                self.assertTrue(err.headers.get("Retry-After"))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+    def test_upstream_error_does_not_leak_tokens_or_raw_reason(self):
+        fake_token_like = "mko_tkn_" + "LeakCheckValue999"
+
+        class BrokenMeko(MekoMemory):
+            def _call_tool(self, tool, arguments):
+                raise RuntimeError(f"upstream failed with Bearer {fake_token_like}")
+
+        meko = BrokenMeko(api_key="stub-key", datapack_id="pack-1")
+        server = create_server(host="127.0.0.1", port=0, memory=meko)
+        host, port = server.server_address[:2]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(f"http://{host}:{port}/api/search?q=Ravi", timeout=5)
+            with ctx.exception as err:
+                self.assertEqual(err.code, 502)
+                body = err.read().decode("utf-8")
+                self.assertNotIn(fake_token_like, body)
+                self.assertIn("[REDACTED]", body)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
 
 if __name__ == "__main__":
     unittest.main()

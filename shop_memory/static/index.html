@@ -11,7 +11,7 @@
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='2' width='20' height='20' rx='5' fill='%23465824'/%3E%3Crect x='6' y='6.5' width='12' height='2.4' rx='1.2' fill='%23FFFDF8'/%3E%3Crect x='6' y='11' width='8' height='2.4' rx='1.2' fill='%23E3B261'/%3E%3Crect x='6' y='15.5' width='12' height='2.4' rx='1.2' fill='%23FFFDF8' opacity='.85'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='2' width='20' height='20' rx='5' fill='%23ffe866' stroke='%23111111' stroke-width='2'/%3E%3Crect x='6' y='6.5' width='12' height='2.5' rx='1' fill='%23111111'/%3E%3Crect x='6' y='11' width='8' height='2.5' rx='1' fill='%23ff8c75'/%3E%3Crect x='6' y='15.5' width='12' height='2.5' rx='1' fill='%23111111'/%3E%3C/svg%3E"
     />
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
@@ -20,13 +20,13 @@
 
     <header class="site-header">
       <div class="header-inner">
-        <a class="brand" href="#workspace" aria-label="Shop Memory home">
+        <a class="brand" href="#centerpiece" aria-label="Shop Memory home">
           <span class="brand-mark" aria-hidden="true">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-              <rect x="3" y="3" width="18" height="18" rx="5" fill="#465824" />
-              <rect x="7" y="7" width="10" height="2.2" rx="1.1" fill="#FFFDF8" />
-              <rect x="7" y="11" width="7" height="2.2" rx="1.1" fill="#E3B261" />
-              <rect x="7" y="15" width="10" height="2.2" rx="1.1" fill="#FFFDF8" opacity="0.82" />
+              <rect x="2.5" y="2.5" width="19" height="19" rx="5" fill="#ffe866" stroke="#111111" stroke-width="2" />
+              <rect x="6.5" y="6.8" width="11" height="2.4" rx="1" fill="#111111" />
+              <rect x="6.5" y="11" width="7" height="2.4" rx="1" fill="#ff8c75" />
+              <rect x="6.5" y="15.2" width="11" height="2.4" rx="1" fill="#111111" />
             </svg>
           </span>
           <span class="brand-text">
@@ -36,8 +36,9 @@
         </a>
 
         <nav class="top-nav" aria-label="Page sections">
+          <a class="nav-pill" href="#centerpiece">Flow</a>
           <a class="nav-pill" href="#workspace">Workspace</a>
-          <a class="nav-pill" href="#board">Memory board</a>
+          <a class="nav-pill" href="#board">Board</a>
           <a class="nav-pill" href="#trace">Trace</a>
           <a class="nav-pill" href="#summary">Snapshot</a>
         </nav>
@@ -61,39 +62,50 @@
     </header>
 
     <main id="main-content" class="page-shell">
-      <section class="hero" aria-labelledby="hero-title">
-        <div class="hero-copy">
-          <p class="eyebrow">ContextCon · Shared Memory Demo</p>
-          <h1 id="hero-title">Three shop agents. One shared memory ledger.</h1>
-          <p class="hero-lede">
-            <code>BillAgent</code>, <code>StockAgent</code>, and
-            <code>ReminderAgent</code> never message each other directly. What one
-            agent learns is written to one shared store so the other two can read it
-            immediately.
-          </p>
-        </div>
+      <section class="hero reveal" aria-labelledby="hero-title">
+        <div class="hero-layout">
+          <div class="hero-copy">
+            <p class="eyebrow-pill">
+              <span class="eyebrow-dot" aria-hidden="true"></span>
+              ContextCon · Shared Memory Lab
+            </p>
+            <h1 id="hero-title">Three shop agents. One shared memory ledger.</h1>
+            <p class="hero-lede">
+              <code>BillAgent</code>, <code>StockAgent</code>, and
+              <code>ReminderAgent</code> never call each other directly. Every fact
+              lands in one shared store so the next agent wakes up already knowing
+              what happened — with a traceable read/write log proving every handoff.
+            </p>
+            <div class="hero-tags" aria-label="Core guarantees">
+              <span class="micro-pill micro-pill--yellow">0 direct calls</span>
+              <span class="micro-pill micro-pill--mint">1:1 MCP trace</span>
+              <span class="micro-pill micro-pill--peach">ts= correction override</span>
+              <span class="micro-pill micro-pill--coral">Zero fake traffic</span>
+            </div>
+          </div>
 
-        <div class="hero-metrics" aria-label="Live memory counts">
-          <article class="metric-card">
-            <span class="metric-label">Memories</span>
-            <strong class="metric-value" id="metric-total">—</strong>
-          </article>
-          <article class="metric-card metric-card--green">
-            <span class="metric-label">Bills</span>
-            <strong class="metric-value" id="metric-bills">—</strong>
-          </article>
-          <article class="metric-card metric-card--amber">
-            <span class="metric-label">Preferences</span>
-            <strong class="metric-value" id="metric-prefs">—</strong>
-          </article>
-          <article class="metric-card metric-card--red">
-            <span class="metric-label">Stock alerts</span>
-            <strong class="metric-value" id="metric-alerts">—</strong>
-          </article>
-          <article class="metric-card">
-            <span class="metric-label">Decisions</span>
-            <strong class="metric-value" id="metric-decisions">—</strong>
-          </article>
+          <div class="hero-metrics" aria-label="Live memory counts">
+            <article class="metric-card metric-card--total">
+              <span class="metric-label">Memories</span>
+              <strong class="metric-value" id="metric-total">—</strong>
+            </article>
+            <article class="metric-card metric-card--mint">
+              <span class="metric-label">Bills</span>
+              <strong class="metric-value" id="metric-bills">—</strong>
+            </article>
+            <article class="metric-card metric-card--peach">
+              <span class="metric-label">Preferences</span>
+              <strong class="metric-value" id="metric-prefs">—</strong>
+            </article>
+            <article class="metric-card metric-card--coral">
+              <span class="metric-label">Stock alerts</span>
+              <strong class="metric-value" id="metric-alerts">—</strong>
+            </article>
+            <article class="metric-card metric-card--yellow">
+              <span class="metric-label">Decisions</span>
+              <strong class="metric-value" id="metric-decisions">—</strong>
+            </article>
+          </div>
         </div>
 
         <div id="status-banner" class="status-banner" role="status" aria-live="polite">
@@ -119,7 +131,158 @@
         </button>
       </div>
 
-      <section id="workspace" class="workspace-grid" aria-label="Agent workspace and shared memory board">
+      <!-- Signature Interactive Visual Centerpiece -->
+      <section id="centerpiece" class="centerpiece-section reveal" aria-labelledby="centerpiece-title">
+        <div class="panel centerpiece-panel">
+          <div class="centerpiece-head">
+            <div>
+              <p class="panel-kicker">Interactive Walkthrough · Shared Memory Map</p>
+              <h2 id="centerpiece-title">Trace a single shop day across 3 agents</h2>
+            </div>
+
+            <div class="stepper-toolbar">
+              <div class="mode-toggle" role="group" aria-label="Centerpiece view mode">
+                <button type="button" class="toggle-pill is-active" data-viz-mode="story" aria-pressed="true">
+                  Story steps
+                </button>
+                <button type="button" class="toggle-pill" data-viz-mode="live" aria-pressed="false">
+                  Live ops (<span id="viz-live-count">0</span>)
+                </button>
+              </div>
+              <span id="viz-status-chip" class="badge badge--peach">Preview guide</span>
+            </div>
+          </div>
+
+          <div class="node-rail-wrap">
+            <div class="node-track-line" aria-hidden="true"></div>
+            <ol id="viz-stepper" class="node-stepper" aria-label="Numbered memory flow steps"></ol>
+          </div>
+
+          <div class="viz-stage">
+            <div class="viz-diagram" aria-label="Active agent to shared memory handoff diagram">
+              <div class="viz-actor" id="viz-actor-left">
+                <span class="micro-label" id="viz-left-role">Writer agent</span>
+                <strong id="viz-left-name">bill_agent</strong>
+                <span class="viz-actor-tag" id="viz-left-tag">create_bill()</span>
+              </div>
+
+              <div class="viz-pipe" aria-hidden="true">
+                <span class="viz-pipe-label" id="viz-pipe-op">memory_add</span>
+                <span class="viz-pipe-line">
+                  <span class="viz-pipe-arrow" id="viz-pipe-arrow">→</span>
+                </span>
+              </div>
+
+              <div class="viz-hub" id="viz-hub">
+                <span class="micro-label">Shared Memory Hub</span>
+                <strong id="viz-hub-title">Local Store</strong>
+                <span class="viz-hub-seq" id="viz-hub-seq">#1, #2</span>
+              </div>
+
+              <div class="viz-pipe" aria-hidden="true">
+                <span class="viz-pipe-label" id="viz-pipe-right-op">portable facts</span>
+                <span class="viz-pipe-line">
+                  <span class="viz-pipe-arrow" id="viz-pipe-right-arrow">→</span>
+                </span>
+              </div>
+
+              <div class="viz-actor viz-actor--outcome" id="viz-actor-right">
+                <span class="micro-label" id="viz-right-role">Outcome</span>
+                <strong id="viz-right-name">Bill saved</strong>
+                <span class="viz-actor-tag" id="viz-right-tag">₹200 due</span>
+              </div>
+            </div>
+
+            <div class="viz-caption-card" aria-live="polite">
+              <div class="viz-caption-meta">
+                <span class="step-badge" id="viz-step-badge">Step 01 / 06</span>
+                <span class="badge badge--mint" id="viz-caption-kind">Bill</span>
+                <span class="badge badge--neutral" id="viz-caption-tool">memory_add</span>
+              </div>
+              <h3 id="viz-caption-title">Ravi buys 5 rice on Thursday promise</h3>
+              <p id="viz-caption-body">
+                BillAgent writes a bill (#1) and a customer preference (#2) into the shared store.
+                Key=value facts travel inside plain text so local memory and Meko Cloud stay identical.
+              </p>
+              <div class="viz-caption-controls">
+                <div class="stepper-nav-btns">
+                  <button type="button" id="viz-prev-btn" class="btn btn-secondary btn-sm">
+                    ← Back
+                  </button>
+                  <button type="button" id="viz-next-btn" class="btn btn-primary btn-sm">
+                    Next →
+                  </button>
+                </div>
+                <div class="viz-caption-extra">
+                  <button type="button" id="viz-run-live-btn" class="btn btn-mint btn-sm">
+                    Run Ravi story live
+                  </button>
+                  <button type="button" id="viz-inspect-btn" class="btn btn-secondary btn-sm" hidden>
+                    Inspect record
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="decision-paths" aria-label="Decision paths">
+            <p class="micro-label decision-paths-label">Decision paths · Click to jump or try</p>
+            <div class="decision-grid">
+              <button type="button" class="decision-card decision-card--peach" data-jump-step="4" data-open-tab="tab-remind">
+                <span class="decision-card-top">
+                  <strong>Early nudge held</strong>
+                  <span class="badge badge--held">Held</span>
+                </span>
+                <span>Thursday ≠ corrected Friday → ReminderAgent holds the ₹200 nudge so it never annoys Ravi.</span>
+              </button>
+              <button type="button" class="decision-card decision-card--mint" data-jump-step="5" data-open-tab="tab-remind">
+                <span class="decision-card-top">
+                  <strong>Pay-day reminder sent</strong>
+                  <span class="badge badge--sent">Sent</span>
+                </span>
+                <span>Friday matches latest ts= correction → sends ₹200 evening reminder with zero manual handoff.</span>
+              </button>
+              <button type="button" class="decision-card decision-card--coral" data-jump-step="3" data-open-tab="tab-stock">
+                <span class="decision-card-top">
+                  <strong>Low-stock reserve alert</strong>
+                  <span class="badge badge--stock_alert">Reserve 5</span>
+                </span>
+                <span>StockAgent sees 8 left &le; 10 threshold and reserves 5 units based on Ravi’s bill #1.</span>
+              </button>
+              <button type="button" class="decision-card decision-card--yellow" data-jump-step="1" data-open-tab="tab-bill">
+                <span class="decision-card-top">
+                  <strong>Paid in full? Skip nudge</strong>
+                  <span class="badge badge--neutral">No nudge</span>
+                </span>
+                <span>When due is ₹0, ReminderAgent records a skip decision instead of pinging the customer.</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="why-grid" aria-label="Why shared memory matters">
+          <article class="panel why-card why-card--bad">
+            <p class="micro-label">Without shared memory</p>
+            <h3>Siloed notebooks break trust</h3>
+            <ul>
+              <li>Bill book says Thursday; reminder pings Ravi a day early.</li>
+              <li>Stock sheet forgets Ravi’s regular 5-unit rice order.</li>
+              <li>Every agent needs brittle glue code to message the others.</li>
+            </ul>
+          </article>
+          <article class="panel why-card why-card--good">
+            <p class="micro-label">With Shop Memory</p>
+            <h3>One ledger, instant coordination</h3>
+            <ul>
+              <li>Corrections carry <code>ts=</code> timestamps so the newest fact wins.</li>
+              <li>Reads log <code>caller ← writer</code> and exact matched <code>#seq</code> IDs.</li>
+              <li>Swap 2 env vars to run the identical story on Meko Cloud MCP.</li>
+            </ul>
+          </article>
+        </div>
+      </section>
+
+      <section id="workspace" class="workspace-grid reveal" aria-label="Agent workspace and shared memory board">
         <aside class="desk-column" aria-labelledby="desk-heading">
           <div class="panel">
             <div class="panel-head">
@@ -364,7 +527,7 @@
 
                 <p class="form-error" id="correction-error" role="alert" hidden></p>
 
-                <button type="submit" class="btn btn-amber btn-block">
+                <button type="submit" class="btn btn-peach btn-block">
                   Save pay day correction
                 </button>
               </form>
@@ -436,7 +599,7 @@
 
                 <p class="form-error" id="stock-error" role="alert" hidden></p>
 
-                <button type="submit" class="btn btn-brick btn-block">
+                <button type="submit" class="btn btn-coral btn-block">
                   Check stock from memory
                 </button>
               </form>
@@ -494,7 +657,7 @@
 
                 <p class="form-error" id="remind-error" role="alert" hidden></p>
 
-                <button type="submit" class="btn btn-primary btn-block">
+                <button type="submit" class="btn btn-mint btn-block">
                   Decide &amp; record reminder
                 </button>
               </form>
@@ -530,7 +693,7 @@
           </section>
 
           <section class="panel flow-panel" aria-labelledby="flow-heading">
-            <p class="panel-kicker">Architecture</p>
+            <p class="panel-kicker">Live Write Counts</p>
             <h3 id="flow-heading">How the agents coordinate</h3>
             <div class="flow-diagram">
               <div class="flow-node">
@@ -563,7 +726,7 @@
           <div class="panel board-panel">
             <div class="panel-head board-head">
               <div>
-                <p class="panel-kicker">Shared Memory Trace</p>
+                <p class="panel-kicker">Shared Memory Records</p>
                 <h2 id="board-heading">Memory board</h2>
               </div>
               <button
@@ -643,10 +806,10 @@
             <div id="board-empty" class="empty-state" hidden>
               <div class="empty-icon" aria-hidden="true">
                 <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
-                  <rect x="6" y="5" width="24" height="26" rx="6" fill="#EFE8DA" stroke="#C8BFA9" stroke-width="1.5" />
-                  <line x1="12" y1="13" x2="24" y2="13" stroke="#465824" stroke-width="2" stroke-linecap="round" />
-                  <line x1="12" y1="19" x2="21" y2="19" stroke="#A35F0B" stroke-width="2" stroke-linecap="round" />
-                  <line x1="12" y1="25" x2="18" y2="25" stroke="#AE4A2E" stroke-width="2" stroke-linecap="round" />
+                  <rect x="6" y="5" width="24" height="26" rx="6" fill="#fff7cc" stroke="#111111" stroke-width="2" />
+                  <line x1="12" y1="13" x2="24" y2="13" stroke="#111111" stroke-width="2.2" stroke-linecap="round" />
+                  <line x1="12" y1="19" x2="21" y2="19" stroke="#ff8c75" stroke-width="2.2" stroke-linecap="round" />
+                  <line x1="12" y1="25" x2="18" y2="25" stroke="#065f46" stroke-width="2.2" stroke-linecap="round" />
                 </svg>
               </div>
               <h3 id="empty-title">No memories recorded yet</h3>
@@ -669,7 +832,7 @@
         </section>
       </section>
 
-      <section id="trace" class="trace-section" aria-labelledby="trace-heading">
+      <section id="trace" class="trace-section reveal" aria-labelledby="trace-heading">
         <div class="panel trace-panel">
           <div class="panel-head trace-head">
             <div>
@@ -712,14 +875,14 @@
         </div>
       </section>
 
-      <section id="summary" class="snapshot-section" aria-labelledby="snapshot-heading">
+      <section id="summary" class="snapshot-section reveal" aria-labelledby="snapshot-heading">
         <div class="section-head">
           <p class="panel-kicker">Derived from Shared Memory</p>
           <h2 id="snapshot-heading">Shop ledger snapshot</h2>
         </div>
 
         <div class="snapshot-grid">
-          <article class="panel snapshot-card">
+          <article class="panel snapshot-card snapshot-card--mint">
             <h3>Customer balances</h3>
             <p class="snapshot-sub">Latest bill paired with latest pay day preference.</p>
             <div id="snapshot-customers" class="snapshot-list">
@@ -727,7 +890,7 @@
             </div>
           </article>
 
-          <article class="panel snapshot-card">
+          <article class="panel snapshot-card snapshot-card--coral">
             <h3>Low-stock alerts</h3>
             <p class="snapshot-sub">Written by <code>stock_agent</code> when remaining stock is low.</p>
             <div id="snapshot-alerts" class="snapshot-list">
@@ -735,7 +898,7 @@
             </div>
           </article>
 
-          <article class="panel snapshot-card">
+          <article class="panel snapshot-card snapshot-card--yellow">
             <h3>Reminder decisions</h3>
             <p class="snapshot-sub">Held early nudges vs sent pay-day reminders.</p>
             <div id="snapshot-decisions" class="snapshot-list">
@@ -869,7 +1032,7 @@ python3 -m shop_memory.web</pre>
         <button type="button" class="btn btn-secondary" data-close-dialog="reset-dialog">
           Cancel
         </button>
-        <button type="button" id="confirm-reset-btn" class="btn btn-brick">
+        <button type="button" id="confirm-reset-btn" class="btn btn-coral">
           Reset store
         </button>
       </div>
