@@ -1,41 +1,36 @@
 # Shop Memory
 
-Three small agents run one small shop. They never message each other directly; instead, they share one memory store so what one agent learns, the other two can immediately read.
+Three small shop agents run one small shop. They never message each other directly; instead, they share one memory store so what one agent learns, the other two can immediately read — with a full read/write retrieval trace proving every handoff.
 
-## Why it was built
-
-In a small shop, the bill book, stock list and reminder notes live in different places, so customers get nudged on the wrong day or for the wrong amount. This project was built for ContextCon (source notes list the deadline as 18 Jan 2027 at 1.29 pm IST) to show three focused agents coordinating solely through a shared memory layer, with a clear trace of every decision.
-
-## What it does
-
-* `BillAgent` creates a bill, saves what the customer owes, and records pay day corrections.
-* `StockAgent` reads bills from shared memory and flags low stock when remaining quantity is low.
-* `ReminderAgent` reads the latest bill and correction from shared memory, holds the reminder until the updated pay day, and sends the right amount and delivery time on that day.
-* Every decision writes a short trace back to shared memory.
-* Uses `LocalMemory` when no Meko credentials are set, and `MekoMemory` (MCP endpoint at `https://mcp.mekodata.ai/mcp`) when `MEKO_API_KEY` and `MEKO_DATAPACK_ID` are provided.
-
-## Tech used
-
-* Python standard library only (zero external packages needed for the CLI demo, web UI, and tests)
-* Zero-dependency web UI in `shop_memory/web.py` and `shop_memory/static/` wrapping the exact existing agents and memory backends
-* Meko MCP adapter in `shop_memory/memory.py` written from the official Meko docs (notes in `docs/meko-notes.md`, read 26 Dec 2026)
-* `unittest` for story, Meko boundary, and web smoke tests in `tests/`
-
-## How to run it
-
-Run the local CLI demo with no keys or network access:
-
-```bash
-python3 -m shop_memory.demo
-```
-
-Run the local web UI (opens on `http://127.0.0.1:8000` by default):
+## 30-Second Judge Quickstart (Zero Keys Needed)
 
 ```bash
 python3 -m shop_memory.web
 ```
 
-To run either command against a real Meko account and datapack, copy `.env.example` names into your shell first (keys are read only from environment variables, never entered in the browser):
+1. Open `http://127.0.0.1:8000` (works on desktop & mobile).
+2. Click **Run Ravi story** (~36 ms) — creates 6 memories across `bill_agent`, `stock_agent`, and `reminder_agent`.
+3. Scroll to **Retrieval & handoff trace** to see the **Demo Moment**:
+   - `stock_agent` read `#1` from `bill_agent` (low stock + reserve 5).
+   - `reminder_agent` read `#1, #5, #3, #2` from `bill_agent` (Correction `#3` moves pay day Thursday → Friday, so Thursday is **Held** and Friday is **Sent**).
+4. Click any **`#seq`** chip (e.g. `#3`) to inspect the raw text and portable `key=value` facts.
+5. Type `Friday` in search to run live `recall()` — appends a `ui_search` trace op.
+
+CLI parity (prints story + memory trace + retrieval evidence in ~0.12s):
+
+```bash
+python3 -m shop_memory.demo
+```
+
+Run the test suite (26 tests, zero external dependencies):
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+### Connect Live Meko Cloud (When Credentials Are Set)
+
+Keys are read **only** from shell environment variables (never entered in the browser, never committed):
 
 ```bash
 export MEKO_API_KEY=your_key_here
@@ -43,22 +38,35 @@ export MEKO_DATAPACK_ID=your_datapack_id_here
 python3 -m shop_memory.web
 ```
 
-## How to test it
+> **Honest status:** No `MEKO_API_KEY` or `MEKO_DATAPACK_ID` is provisioned in this environment yet (`mcp.mekodata.ai/mcp` returns HTTP 401 reachable). Without both env vars, both CLI and Web UI stay on `LocalMemory` and label every trace row `LOCAL` (`Meko is not connected. No Meko call was made.`). Exporting those two variables switches to live Meko MCP with zero code changes.
 
-```bash
-python3 -m unittest discover -s tests -v
-```
+## Why It Was Built
 
-## Current status and limits
+In a small shop, the bill book, stock list, and reminder notes live in different places, so customers get nudged on the wrong day or for the wrong amount. Built for **ContextCon** (deadline: **18 Jan 2027, 1:29 PM IST** / 17 Jan 2027, 11:59 PM PT) to show multi-agent coordination solely through shared memory, with full auditability.
 
-* All 25 tests pass offline with no keys (17 agent/Meko boundary tests + 8 web UI/API tests).
-* Exact verified offline proof output, live Meko endpoint check (HTTP 401 reachable, credentials blocker), and fallback plan: [docs/offline-proof.md](docs/offline-proof.md).
-* Under-5-minute live demo script: [docs/demo-script.md](docs/demo-script.md).
-* Both the CLI demo and the web UI clearly state when they are using `LocalMemory` and not connected to Meko.
-* No screenshots are committed yet in this repo.
-* `MekoMemory` refuses to fake success when keys are missing or when MCP returns an error envelope (`error` / `isError`). It was written from the official Meko documentation and has not yet been tested live against a real Meko API key and datapack.
-* Agent logic is deterministic Python tailored to the shop scenario, not a language model.
+## What It Does
+
+* `BillAgent` creates bills, records customer preferences, and saves pay-day corrections.
+* `StockAgent` recalls item bills from shared memory and flags low stock with a per-item regular-customer reserve.
+* `ReminderAgent` recalls the latest bill and latest correction (`ts=` embedded in text), holds early reminders, and sends the right ₹ amount and delivery window on pay day.
+* Every `remember()` (`memory_add`) and `recall()` (`memory_search` with `agent_id`) records a `MemoryOp` trace showing caller → writer handoffs, matched `#seq` IDs, backend (`local` vs `meko`), and elapsed ms.
+* Zero external packages: Python standard library only + vanilla HTML/CSS/JS warm-paper UI (`shop_memory/static/`).
+
+## Key Docs
+
+* [`SUBMISSION.md`](SUBMISSION.md) — ContextCon submission summary & rubric alignment
+* [`CAPTAIN.md`](CAPTAIN.md) — Judge criteria & weights, tested gap audit, task tracker, SHAs
+* [`docs/demo-script.md`](docs/demo-script.md) — **~3 min 45 sec** live demo script (<5 min)
+* [`docs/offline-proof.md`](docs/offline-proof.md) — Verified offline output, live HTTP 401 probe, exact Meko blocker
+* [`docs/meko-notes.md`](docs/meko-notes.md) — Official Meko docs notes (26 Dec 2026)
+
+## Limits & Honesty
+
+* 26/26 offline tests pass (18 agent/Meko boundary tests + 8 web UI/API tests).
+* `MekoMemory` has been tested against stubbed MCP JSON/SSE replies and error envelopes, **not yet** against a live Meko API key + datapack.
+* Agent logic is deterministic Python tailored to the shop scenario (no LLM calls).
+* No screenshots are committed in git.
 
 ## Licence
 
-MIT. See `LICENSE`.
+MIT. See [`LICENSE`](LICENSE).
