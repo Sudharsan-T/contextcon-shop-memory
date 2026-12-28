@@ -70,8 +70,11 @@ class StockAgent:
         self.memory = memory
 
     def check_stock(self, item, stock_left, low_at=10):
-        bills = [r for r in self.memory.recall(f"{item} bill qty") if r.kind == "bill"]
-        sold = sum(int(r.facts.get("qty", 0)) for r in bills if r.facts.get("item") == item)
+        bills = [
+            r for r in self.memory.recall(f"{item} bill qty")
+            if r.kind == "bill" and r.facts.get("item") == item
+        ]
+        sold = sum(int(r.facts.get("qty", 0)) for r in bills)
         usual = max((int(r.facts.get("qty", 0)) for r in bills), default=0)
         low = stock_left <= low_at
         if low:

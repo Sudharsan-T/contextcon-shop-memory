@@ -136,7 +136,19 @@ class MekoMemory:
         )
         with urllib.request.urlopen(request, timeout=30) as response:
             raw = response.read().decode("utf-8", "replace")
-        return _parse_mcp_response(raw)
+        parsed = _parse_mcp_response(raw)
+        if isinstance(parsed.get("error"), dict):
+            msg = parsed["error"].get("message") or str(parsed["error"])
+            raise RuntimeError(f"Meko MCP error: {msg}")
+        result_obj = parsed.get("result")
+        if isinstance(result_obj, dict) and result_obj.get("isError"):
+            content = result_obj.get("content") or []
+            msg = next(
+                (str(part.get("text")) for part in content if isinstance(part, dict) and part.get("text")),
+                "Meko tool returned an error.",
+            )
+            raise RuntimeError(f"Meko MCP tool error: {msg}")
+        return parsed
 
     def remember(self, agent: str, kind: str, text: str) -> Memory:
         self._require_config()

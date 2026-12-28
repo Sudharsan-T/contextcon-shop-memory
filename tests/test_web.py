@@ -47,16 +47,18 @@ class WebFrontendTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("text/css", ctype)
         self.assertIn("prefers-reduced-motion", css)
-        # Ensure warm editorial palette with no purple/blue gradients
-        self.assertNotIn("purple", css.lower())
-        self.assertNotIn("indigo", css.lower())
-        self.assertNotIn("violet", css.lower())
-        self.assertNotIn("linear-gradient", css.lower().replace("var(--paper)", "")) if "blue" in css.lower() else None
+        # Ensure warm paper editorial palette with zero gradients or purple/blue/teal slop
+        css_low = css.lower()
+        html_low = html.lower()
+        for forbidden in ("purple", "indigo", "violet", "blue", "linear-gradient", "radial-gradient", "conic-gradient", "#1b4d3e"):
+            self.assertNotIn(forbidden, css_low, f"Forbidden CSS token found: {forbidden}")
+            self.assertNotIn(forbidden, html_low, f"Forbidden HTML token found: {forbidden}")
 
         status, ctype, js = self._request("/static/app.js")
         self.assertEqual(status, 200)
         self.assertIn("javascript", ctype)
         self.assertIn("/api/state", js)
+        self.assertIn("AbortController", js)
 
     def test_health_and_initial_empty_state(self):
         status, _, raw = self._request("/api/health")
@@ -144,6 +146,8 @@ class WebFrontendTests(unittest.TestCase):
     def test_validation_errors_return_400(self):
         cases = [
             ("/api/bill", {"customer": "", "item": "rice", "qty": 1, "price_each": 10, "paid": 0, "pay_day": "Friday", "delivery": "evening"}),
+            ("/api/bill", {"customer": "Ravi Kumar", "item": "rice", "qty": 1, "price_each": 10, "paid": 0, "pay_day": "Friday", "delivery": "evening"}),
+            ("/api/bill", {"customer": "Ravi", "item": "basmati rice", "qty": 1, "price_each": 10, "paid": 0, "pay_day": "Friday", "delivery": "evening"}),
             ("/api/bill", {"customer": "Ravi", "item": "rice", "qty": 2, "price_each": 10, "paid": 50, "pay_day": "Friday", "delivery": "evening"}),
             ("/api/bill", {"customer": "Ravi=1", "item": "rice", "qty": 1, "price_each": 10, "paid": 0, "pay_day": "Friday", "delivery": "evening"}),
             ("/api/stock", {"item": "rice", "stock_left": -1}),
@@ -170,6 +174,23 @@ class WebFrontendTests(unittest.TestCase):
     def test_static_path_traversal_blocked(self):
         status, _, _ = self._request("/static/../memory.py")
         self.assertIn(status, (403, 404))
+
+    def test_search_validation_and_unknown_routes(self):
+        status, _, raw = self._request("/api/search?q=")
+        self.assertEqual(status, 400)
+        self.assertIn("error", json.loads(raw))
+
+        status, _, raw = self._request("/api/search?q=Ravi&limit=abc")
+        self.assertEqual(status, 400)
+        self.assertIn("error", json.loads(raw))
+
+        status, _, raw = self._request("/api/does-not-exist")
+        self.assertEqual(status, 404)
+        self.assertIn("error", json.loads(raw))
+
+        status, _, raw = self._request("/api/unknown-post", method="POST", payload={})
+        self.assertEqual(status, 404)
+        self.assertIn("error", json.loads(raw))
 
     def test_meko_mode_is_honest_and_refuses_reset(self):
         store = []

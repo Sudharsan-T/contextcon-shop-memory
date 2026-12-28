@@ -23,7 +23,14 @@
     filterAgent: "all",
     searchQuery: "",
     searchResults: null,
+    searchPending: false,
+    pendingRecords: [],
   };
+
+  let searchDebounceTimer = null;
+  let searchAbortController = null;
+  let lastDialogTrigger = null;
+  let optimisticCounter = 0;
 
   const els = {
     backendPill: document.getElementById("backend-pill"),
@@ -109,6 +116,8 @@
     endpointRest: document.getElementById("endpoint-rest"),
 
     resetDialog: document.getElementById("reset-dialog"),
+    copyMekoCmdBtn: document.getElementById("copy-meko-cmd-btn"),
+    mekoSetupCmd: document.getElementById("meko-setup-cmd"),
     toastRegion: document.getElementById("toast-region"),
   };
 
@@ -168,12 +177,81 @@
     return payload;
   }
 
+  function openModal(dialog, trigger) {
+    lastDialogTrigger = trigger || document.activeElement;
+    if (dialog && typeof dialog.showModal === "function" && !dialog.open) {
+      dialog.showModal();
+    }
+  }
+
+  function addOptimisticRecord(agent, kind, text, facts = {}) {
+    optimisticCounter += 1;
+    const tempId = `pending-${optimisticCounter}`;
+    state.pendingRecords.push({
+      tempId,
+      seq: "…",
+      agent,
+      kind,
+      clean_text: text,
+      raw_text: text,
+      facts,
+      pending: true,
+    });
+    renderAll();
+    return tempId;
+  }
+
+  function removeOptimisticRecord(tempId) {
+    state.pendingRecords = state.pendingRecords.filter((rec) => rec.tempId !== tempId);
+    renderAll();
+  }
+
+  function setFormInvalid(form, message, errorEl) {
+    errorEl.textContent = message;
+    errorEl.hidden = false;
+    const lower = message.toLowerCase();
+    const fields = Array.from(form.querySelectorAll("input, select"));
+    let firstInvalid = null;
+    for (const field of fields) {
+      const name = (field.name || "").replace("_", " ");
+      const matched =
+        (lower.includes("customer") && name === "customer") ||
+        (lower.includes("item") && name === "item") ||
+        (lower.includes("quantity") && name === "qty") ||
+        (lower.includes("price") && name === "price each") ||
+        (lower.includes("paid") && name === "paid") ||
+        (lower.includes("stock left") && name === "stock left") ||
+        (lower.includes("threshold") && name === "low at") ||
+        (lower.includes("pay day") && (name === "pay day" || name === "new day")) ||
+        (lower.includes("today") && name === "today") ||
+        (lower.includes("delivery") && name === "delivery");
+      if (matched) {
+        field.setAttribute("aria-invalid", "true");
+        if (!firstInvalid) firstInvalid = field;
+      }
+    }
+    if (!firstInvalid && fields.length > 0) {
+      firstInvalid = fields[0];
+    }
+    if (firstInvalid && typeof firstInvalid.focus === "function") {
+      firstInvalid.focus();
+    }
+  }
+
+  function clearFormInvalid(form, errorEl) {
+    errorEl.hidden = true;
+    form.querySelectorAll('[aria-invalid="true"]').forEach((node) => {
+      node.removeAttribute("aria-invalid");
+    });
+  }
+
   function applyServerState(next) {
     state.backend = next.backend || "local";
     state.status = next.status || "";
     state.resettable = Boolean(next.resettable);
     if (next.endpoints) state.endpoints = next.endpoints;
     state.records = Array.isArray(next.records) ? next.records : [];
+    state.pendingRecords = [];
     state.summary = next.summary || state.summary;
     state.loading = false;
     els.globalError.hidden = true;
@@ -236,21 +314,32 @@
       : "Remote Meko datapacks cannot be wiped from this UI";
 
     const byKind = state.summary.by_kind || {};
-    els.metricTotal.textContent = String(state.summary.total_records || 0);
-    els.metricBills.textContent = String(byKind.bill || 0);
-    els.metricPrefs.textContent = String(byKind.preference || 0);
-    els.metricAlerts.textContent = String(byKind.stock_alert || 0);
-    els.metricDecisions.textContent = String(byKind.decision || 0);
+    const pendingByKind = {};
+    const pendingByAgent = {};
+    for (const p of state.pendingRecords) {
+      pendingByKind[p.kind] = (pendingByKind[p.kind] || 0) + 1;
+      pendingByAgent[p.agent] = (pendingByAgent[p.agent] || 0) + 1;
+    }
+    els.metricTotal.textContent = String((state.summary.total_records || 0) + state.pendingRecords.length);
+    els.metricBills.textContent = String((byKind.bill || 0) + (pendingByKind.bill || 0));
+    els.metricPrefs.textContent = String((byKind.preference || 0) + (pendingByKind.preference || 0));
+    els.metricAlerts.textContent = String((byKind.stock_alert || 0) + (pendingByKind.stock_alert || 0));
+    els.metricDecisions.textContent = String((byKind.decision || 0) + (pendingByKind.decision || 0));
 
     const byAgent = state.summary.by_agent || {};
     const fmt = (n) => `${n} ${n === 1 ? "write" : "writes"}`;
-    els.agentCountBill.textContent = fmt(byAgent.bill_agent || 0);
-    els.agentCountStock.textContent = fmt(byAgent.stock_agent || 0);
-    els.agentCountReminder.textContent = fmt(byAgent.reminder_agent || 0);
+    els.agentCountBill.textContent = fmt((byAgent.bill_agent || 0) + (pendingByAgent.bill_agent || 0));
+    els.agentCountStock.textContent = fmt((byAgent.stock_agent || 0) + (pendingByAgent.stock_agent || 0));
+    els.agentCountReminder.textContent = fmt(
+      (byAgent.reminder_agent || 0) + (pendingByAgent.reminder_agent || 0)
+    );
   }
 
   function getVisibleRecords() {
-    const source = state.searchResults !== null ? state.searchResults : state.records;
+    const source =
+      state.searchResults !== null
+        ? state.searchResults
+        : state.records.concat(state.pendingRecords);
     return source.filter((rec) => {
       if (state.filterKind !== "all" && rec.kind !== state.filterKind) return false;
       if (state.filterAgent !== "all" && rec.agent !== state.filterAgent) return false;
@@ -268,10 +357,12 @@
 
     els.boardLoading.hidden = true;
 
-    const hasSearch = state.searchResults !== null;
+    const hasSearch = state.searchResults !== null || state.searchPending;
     els.searchBanner.hidden = !hasSearch;
-    els.clearSearchBtn.hidden = !hasSearch;
-    if (hasSearch) {
+    els.clearSearchBtn.hidden = !hasSearch && !els.searchInput.value.trim();
+    if (state.searchPending) {
+      els.searchBannerText.textContent = `Searching shared memory for “${state.searchQuery}”…`;
+    } else if (state.searchResults !== null) {
       els.searchBannerText.textContent = `Showing ${state.searchResults.length} recall ${
         state.searchResults.length === 1 ? "match" : "matches"
       } for “${state.searchQuery}”`;
@@ -281,6 +372,7 @@
     const hasActiveFilters = state.filterKind !== "all" || state.filterAgent !== "all" || hasSearch;
 
     if (visible.length === 0) {
+      els.memoryGrid.textContent = "";
       els.memoryGrid.hidden = true;
       els.boardEmpty.hidden = false;
       if (hasSearch && state.searchResults.length === 0) {
@@ -320,6 +412,11 @@
     card.type = "button";
     card.setAttribute("role", "listitem");
     card.classList.add(`memory-card--${rec.kind}`);
+    if (rec.pending) {
+      card.classList.add("memory-card--pending");
+      card.setAttribute("aria-busy", "true");
+      card.disabled = true;
+    }
 
     const facts = rec.facts || {};
     if (rec.kind === "decision") {
@@ -333,6 +430,9 @@
     const top = el("div", "card-top");
     const badges = el("div", "card-badges");
     badges.appendChild(el("span", `badge badge--${rec.kind}`, kindLabel(rec.kind)));
+    if (rec.pending) {
+      badges.appendChild(el("span", "badge badge--held", "Saving…"));
+    }
 
     if (rec.kind === "preference" && rec.clean_text.startsWith("Correction.")) {
       badges.appendChild(el("span", "badge badge--held", "Correction"));
@@ -383,7 +483,9 @@
     if (factsWrap.childElementCount > 0) card.appendChild(factsWrap);
     card.appendChild(foot);
 
-    card.addEventListener("click", () => openRecordDialog(rec));
+    if (!rec.pending) {
+      card.addEventListener("click", () => openRecordDialog(rec, card));
+    }
     return card;
   }
 
@@ -469,7 +571,7 @@
     renderSnapshot();
   }
 
-  function openRecordDialog(rec) {
+  function openRecordDialog(rec, trigger) {
     els.recordDialogMeta.textContent = `Record #${rec.seq} · ${rec.agent}`;
     els.recordDialogTitle.textContent = `${kindLabel(rec.kind)} memory`;
     els.recordDialogBadges.textContent = "";
@@ -493,7 +595,7 @@
       }
     }
     els.recordDialogRaw.textContent = rec.raw_text;
-    els.recordDialog.showModal();
+    openModal(els.recordDialog, trigger);
   }
 
   function showActionResult(title, summaryText, payload) {
@@ -504,10 +606,51 @@
   }
 
   function clearSearch() {
+    if (searchDebounceTimer) {
+      window.clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = null;
+    }
+    if (searchAbortController) {
+      searchAbortController.abort();
+      searchAbortController = null;
+    }
     state.searchQuery = "";
     state.searchResults = null;
+    state.searchPending = false;
     els.searchInput.value = "";
     renderBoard();
+  }
+
+  async function runRecallSearch(rawQuery, submitBtn = null) {
+    const query = rawQuery.trim();
+    if (!query) {
+      clearSearch();
+      return;
+    }
+    if (searchAbortController) {
+      searchAbortController.abort();
+    }
+    searchAbortController = new AbortController();
+    const { signal } = searchAbortController;
+    state.searchQuery = query;
+    state.searchPending = true;
+    renderBoard();
+    if (submitBtn) setButtonBusy(submitBtn, true, "Searching…");
+    try {
+      const data = await api(`/api/search?q=${encodeURIComponent(query)}`, { signal });
+      if (signal.aborted) return;
+      state.searchQuery = data.query;
+      state.searchResults = data.results || [];
+      state.searchPending = false;
+      renderBoard();
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      state.searchPending = false;
+      renderBoard();
+      showToast(err.message, "error");
+    } finally {
+      if (submitBtn) setButtonBusy(submitBtn, false);
+    }
   }
 
   function updateBillPreview() {
@@ -589,7 +732,7 @@
   }
 
   function bindEvents() {
-    // Tabs with keyboard navigation
+    // Tabs with keyboard navigation (Arrow + Home/End per WAI-ARIA pattern)
     els.tabs.forEach((tab, idx) => {
       tab.addEventListener("click", () => selectTab(tab));
       tab.addEventListener("keydown", (event) => {
@@ -603,6 +746,29 @@
           const prev = els.tabs[(idx - 1 + els.tabs.length) % els.tabs.length];
           selectTab(prev);
           prev.focus();
+        } else if (event.key === "Home") {
+          event.preventDefault();
+          selectTab(els.tabs[0]);
+          els.tabs[0].focus();
+        } else if (event.key === "End") {
+          event.preventDefault();
+          const last = els.tabs[els.tabs.length - 1];
+          selectTab(last);
+          last.focus();
+        }
+      });
+    });
+
+    // Clear aria-invalid live as user edits form fields
+    [els.billForm, els.corrForm, els.stockForm, els.remindForm].forEach((form) => {
+      form.addEventListener("input", (event) => {
+        if (event.target && event.target.hasAttribute && event.target.hasAttribute("aria-invalid")) {
+          event.target.removeAttribute("aria-invalid");
+        }
+      });
+      form.addEventListener("change", (event) => {
+        if (event.target && event.target.hasAttribute && event.target.hasAttribute("aria-invalid")) {
+          event.target.removeAttribute("aria-invalid");
         }
       });
     });
@@ -643,8 +809,24 @@
     // Bill submit
     els.billForm.addEventListener("submit", async (event) => {
       event.preventDefault();
-      els.billError.hidden = true;
+      clearFormInvalid(els.billForm, els.billError);
       const btn = els.billForm.querySelector('button[type="submit"]');
+      const customer = els.billForm.customer.value.trim();
+      const item = els.billForm.item.value.trim();
+      const qty = els.billForm.qty.value;
+      const priceEach = els.billForm.price_each.value;
+      const paid = els.billForm.paid.value;
+      const payDay = els.billForm.pay_day.value;
+      const delivery = els.billForm.delivery.value;
+      const tempId =
+        customer && item && qty && priceEach !== "" && paid !== ""
+          ? addOptimisticRecord(
+              "bill_agent",
+              "bill",
+              `${customer} bought ${qty} ${item}. Saving bill to shared memory…`,
+              { customer, item, qty, pay_day: payDay, delivery }
+            )
+          : null;
       setButtonBusy(btn, true, "Saving bill…");
       try {
         const data = await api("/api/bill", {
@@ -652,11 +834,11 @@
           body: JSON.stringify({
             customer: els.billForm.customer.value,
             item: els.billForm.item.value,
-            qty: els.billForm.qty.value,
-            price_each: els.billForm.price_each.value,
-            paid: els.billForm.paid.value,
-            pay_day: els.billForm.pay_day.value,
-            delivery: els.billForm.delivery.value,
+            qty,
+            price_each: priceEach,
+            paid,
+            pay_day: payDay,
+            delivery,
           }),
         });
         clearSearch();
@@ -668,8 +850,9 @@
         );
         showToast(`Saved bill for ${data.result.customer}.`);
       } catch (err) {
-        els.billError.textContent = err.message;
-        els.billError.hidden = false;
+        if (tempId) removeOptimisticRecord(tempId);
+        setFormInvalid(els.billForm, err.message, els.billError);
+        showToast(err.message, "error");
       } finally {
         setButtonBusy(btn, false);
       }
@@ -678,15 +861,25 @@
     // Correction submit
     els.corrForm.addEventListener("submit", async (event) => {
       event.preventDefault();
-      els.corrError.hidden = true;
+      clearFormInvalid(els.corrForm, els.corrError);
       const btn = els.corrForm.querySelector('button[type="submit"]');
+      const customer = els.corrForm.customer.value.trim();
+      const newDay = els.corrForm.new_day.value;
+      const tempId = customer
+        ? addOptimisticRecord(
+            "bill_agent",
+            "preference",
+            `Correction. ${customer} pays on ${newDay}. Saving…`,
+            { customer, pay_day: newDay }
+          )
+        : null;
       setButtonBusy(btn, true, "Saving correction…");
       try {
         const data = await api("/api/correction", {
           method: "POST",
           body: JSON.stringify({
             customer: els.corrForm.customer.value,
-            new_day: els.corrForm.new_day.value,
+            new_day: newDay,
           }),
         });
         clearSearch();
@@ -698,8 +891,9 @@
         );
         showToast(`Updated ${data.result.customer}’s pay day to ${data.result.pay_day}.`, "amber");
       } catch (err) {
-        els.corrError.textContent = err.message;
-        els.corrError.hidden = false;
+        if (tempId) removeOptimisticRecord(tempId);
+        setFormInvalid(els.corrForm, err.message, els.corrError);
+        showToast(err.message, "error");
       } finally {
         setButtonBusy(btn, false);
       }
@@ -708,16 +902,29 @@
     // Stock submit
     els.stockForm.addEventListener("submit", async (event) => {
       event.preventDefault();
-      els.stockError.hidden = true;
+      clearFormInvalid(els.stockForm, els.stockError);
       const btn = els.stockForm.querySelector('button[type="submit"]');
+      const item = els.stockForm.item.value.trim();
+      const stockLeft = els.stockForm.stock_left.value;
+      const lowAt = els.stockForm.low_at.value;
+      const isLikelyLow =
+        item && stockLeft !== "" && Number(stockLeft) <= Number(lowAt === "" ? 10 : lowAt);
+      const tempId = isLikelyLow
+        ? addOptimisticRecord(
+            "stock_agent",
+            "stock_alert",
+            `Checking ${item} stock (${stockLeft} left)…`,
+            { item, stock_left: stockLeft }
+          )
+        : null;
       setButtonBusy(btn, true, "Checking stock…");
       try {
         const data = await api("/api/stock", {
           method: "POST",
           body: JSON.stringify({
             item: els.stockForm.item.value,
-            stock_left: els.stockForm.stock_left.value,
-            low_at: els.stockForm.low_at.value,
+            stock_left: stockLeft,
+            low_at: lowAt,
           }),
         });
         clearSearch();
@@ -735,8 +942,9 @@
           r.low ? "amber" : "default"
         );
       } catch (err) {
-        els.stockError.textContent = err.message;
-        els.stockError.hidden = false;
+        if (tempId) removeOptimisticRecord(tempId);
+        setFormInvalid(els.stockForm, err.message, els.stockError);
+        showToast(err.message, "error");
       } finally {
         setButtonBusy(btn, false);
       }
@@ -745,15 +953,25 @@
     // Reminder submit
     els.remindForm.addEventListener("submit", async (event) => {
       event.preventDefault();
-      els.remindError.hidden = true;
+      clearFormInvalid(els.remindForm, els.remindError);
       const btn = els.remindForm.querySelector('button[type="submit"]');
+      const customer = els.remindForm.customer.value.trim();
+      const today = els.remindForm.today.value;
+      const tempId = customer
+        ? addOptimisticRecord(
+            "reminder_agent",
+            "decision",
+            `Checking ${customer}’s bill and pay day for ${today}…`,
+            { customer, today }
+          )
+        : null;
       setButtonBusy(btn, true, "Checking memory…");
       try {
         const data = await api("/api/remind", {
           method: "POST",
           body: JSON.stringify({
             customer: els.remindForm.customer.value,
-            today: els.remindForm.today.value,
+            today,
           }),
         });
         clearSearch();
@@ -769,33 +987,36 @@
           r.sent ? "default" : "amber"
         );
       } catch (err) {
-        els.remindError.textContent = err.message;
-        els.remindError.hidden = false;
+        if (tempId) removeOptimisticRecord(tempId);
+        setFormInvalid(els.remindForm, err.message, els.remindError);
+        showToast(err.message, "error");
       } finally {
         setButtonBusy(btn, false);
       }
     });
 
-    // Search via memory.recall()
-    els.searchForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const query = els.searchInput.value.trim();
-      if (!query) {
+    // Debounced live search via memory.recall()
+    els.searchInput.addEventListener("input", () => {
+      const value = els.searchInput.value;
+      if (searchDebounceTimer) window.clearTimeout(searchDebounceTimer);
+      if (!value.trim()) {
         clearSearch();
         return;
       }
-      const btn = els.searchForm.querySelector('button[type="submit"]');
-      setButtonBusy(btn, true, "Searching…");
-      try {
-        const data = await api(`/api/search?q=${encodeURIComponent(query)}`);
-        state.searchQuery = data.query;
-        state.searchResults = data.results || [];
-        renderBoard();
-      } catch (err) {
-        showToast(err.message, "error");
-      } finally {
-        setButtonBusy(btn, false);
+      els.clearSearchBtn.hidden = false;
+      searchDebounceTimer = window.setTimeout(() => {
+        runRecallSearch(value);
+      }, 260);
+    });
+
+    els.searchForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (searchDebounceTimer) {
+        window.clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = null;
       }
+      const btn = els.searchForm.querySelector('button[type="submit"]');
+      await runRecallSearch(els.searchInput.value, btn);
     });
 
     els.clearSearchBtn.addEventListener("click", clearSearch);
@@ -832,12 +1053,12 @@
       els.resultCard.hidden = true;
     });
 
-    // Dialog open/close
-    els.backendPill.addEventListener("click", () => els.backendDialog.showModal());
+    // Dialog open/close + focus restore
+    els.backendPill.addEventListener("click", () => openModal(els.backendDialog, els.backendPill));
     document.querySelectorAll("[data-open-dialog]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const target = document.getElementById(btn.dataset.openDialog);
-        if (target && typeof target.showModal === "function") target.showModal();
+        openModal(target, btn);
       });
     });
     document.querySelectorAll("[data-close-dialog]").forEach((btn) => {
@@ -847,16 +1068,51 @@
       });
     });
 
-    // Close modal on backdrop click
+    // Copy Meko setup commands
+    if (els.copyMekoCmdBtn && els.mekoSetupCmd) {
+      els.copyMekoCmdBtn.addEventListener("click", async () => {
+        const text = els.mekoSetupCmd.textContent || "";
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+            await navigator.clipboard.writeText(text);
+          } else {
+            const area = document.createElement("textarea");
+            area.value = text;
+            area.setAttribute("readonly", "");
+            area.style.position = "fixed";
+            area.style.left = "-9999px";
+            document.body.appendChild(area);
+            area.select();
+            document.execCommand("copy");
+            area.remove();
+          }
+          els.copyMekoCmdBtn.textContent = "Copied";
+          showToast("Copied Meko setup commands.");
+          window.setTimeout(() => {
+            els.copyMekoCmdBtn.textContent = "Copy commands";
+          }, 1800);
+        } catch {
+          showToast("Could not copy commands. Select the text manually.", "error");
+        }
+      });
+    }
+
+    // Close modal on backdrop click and restore trigger focus
     [els.recordDialog, els.backendDialog, els.resetDialog].forEach((dialog) => {
       dialog.addEventListener("click", (event) => {
         if (event.target === dialog) dialog.close();
+      });
+      dialog.addEventListener("close", () => {
+        if (lastDialogTrigger && typeof lastDialogTrigger.focus === "function" && lastDialogTrigger.isConnected) {
+          lastDialogTrigger.focus();
+        }
+        lastDialogTrigger = null;
       });
     });
 
     // Reset local store
     els.resetBtn.addEventListener("click", () => {
-      if (state.resettable) els.resetDialog.showModal();
+      if (state.resettable) openModal(els.resetDialog, els.resetBtn);
     });
 
     els.confirmResetBtn.addEventListener("click", async () => {

@@ -51,11 +51,12 @@ python3 -m unittest discover -s tests -v
 
 ## Current status and limits
 
-* All 23 tests pass offline with no keys (16 existing agent/Meko tests + 7 web UI smoke tests).
-* Exact verified offline CLI proof output and live Meko blocker: [docs/offline-proof.md](docs/offline-proof.md).
+* All 25 tests pass offline with no keys (17 agent/Meko boundary tests + 8 web UI/API tests).
+* Exact verified offline proof output, live Meko endpoint check (HTTP 401 reachable, credentials blocker), and fallback plan: [docs/offline-proof.md](docs/offline-proof.md).
+* Under-5-minute live demo script: [docs/demo-script.md](docs/demo-script.md).
 * Both the CLI demo and the web UI clearly state when they are using `LocalMemory` and not connected to Meko.
 * No screenshots are committed yet in this repo.
-* `MekoMemory` refuses to fake success when keys are missing. It was written from the official Meko documentation and has not yet been tested live against a real Meko API key and datapack.
+* `MekoMemory` refuses to fake success when keys are missing or when MCP returns an error envelope (`error` / `isError`). It was written from the official Meko documentation and has not yet been tested live against a real Meko API key and datapack.
 * Agent logic is deterministic Python tailored to the shop scenario, not a language model.
 
 ## Licence

@@ -38,8 +38,10 @@ class SharedMemoryTests(unittest.TestCase):
     def test_stock_ignores_other_items(self):
         _, bill, stock, _ = shop()
         bill.create_bill("Ravi", "sugar", 4, 50, 200, "Thursday", "evening")
+        bill.create_bill("Priya", "rice", 2, 60, 120, "Thursday", "evening")
         check = stock.check_stock("rice", stock_left=8)
-        self.assertEqual(check["sold"], 0)
+        self.assertEqual(check["sold"], 2)
+        self.assertEqual(check["reserve"], 2)
         self.assertTrue(check["low"])
 
     def test_stock_not_low_no_alert(self):
@@ -174,6 +176,34 @@ class MekoBoundaryTests(unittest.TestCase):
         output = run(meko)
         self.assertIn("200 rupees is pending", output)
         self.assertIn("Meko is set up", output)
+
+    def test_meko_surfaces_mcp_error_envelopes(self):
+        import io
+        import urllib.request
+
+        class FakeResp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        meko = MekoMemory(api_key="stub-key", datapack_id="stub-pack")
+        with patch.object(
+            urllib.request,
+            "urlopen",
+            return_value=FakeResp(b'{"jsonrpc":"2.0","id":1,"error":{"code":-32001,"message":"Invalid key"}}'),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Invalid key"):
+                meko.recall("Ravi")
+
+        with patch.object(
+            urllib.request,
+            "urlopen",
+            return_value=FakeResp(b'{"jsonrpc":"2.0","id":1,"result":{"isError":true,"content":[{"text":"Datapack not found"}]}}'),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Datapack not found"):
+                meko.remember("bill_agent", "bill", "customer=Ravi due=200")
 
 
 if __name__ == "__main__":

@@ -147,7 +147,13 @@ def _safe_int(value: Any) -> int | None:
         return None
 
 
-def _require_text(data: dict[str, Any], key: str, label: str) -> str:
+def _require_text(
+    data: dict[str, Any],
+    key: str,
+    label: str,
+    *,
+    allow_spaces: bool = True,
+) -> str:
     raw = data.get(key)
     if not isinstance(raw, str):
         raise ValueError(f"{label} is required.")
@@ -158,6 +164,9 @@ def _require_text(data: dict[str, Any], key: str, label: str) -> str:
         raise ValueError(f"{label} must be 80 characters or fewer.")
     if "=" in value:
         raise ValueError(f"{label} cannot contain '='.")
+    if not allow_spaces and any(ch.isspace() for ch in value):
+        example = "Ravi-Kumar" if "customer" in label.lower() else "basmati-rice"
+        raise ValueError(f"{label} cannot contain spaces (use a hyphen, e.g. {example}).")
     return value
 
 
@@ -211,16 +220,16 @@ class ShopApp:
             return self._state_unlocked()
 
     def create_bill(self, payload: dict[str, Any]) -> dict[str, Any]:
-        customer = _require_text(payload, "customer", "Customer name")
-        item = _require_text(payload, "item", "Item name")
+        customer = _require_text(payload, "customer", "Customer name", allow_spaces=False)
+        item = _require_text(payload, "item", "Item name", allow_spaces=False)
         qty = _require_int(payload, "qty", "Quantity", minimum=1, maximum=100_000)
         price_each = _require_int(payload, "price_each", "Price each", minimum=0, maximum=1_000_000)
         paid = _require_int(payload, "paid", "Amount paid", minimum=0, maximum=10_000_000)
         total = qty * price_each
         if paid > total:
             raise ValueError(f"Amount paid ({paid}) cannot exceed total ({total}).")
-        pay_day = _require_text(payload, "pay_day", "Pay day")
-        delivery = _require_text(payload, "delivery", "Delivery window")
+        pay_day = _require_text(payload, "pay_day", "Pay day", allow_spaces=False)
+        delivery = _require_text(payload, "delivery", "Delivery window", allow_spaces=False)
         with self.lock:
             result = BillAgent(self.memory).create_bill(
                 customer=customer,
@@ -234,8 +243,8 @@ class ShopApp:
             return {"action": "create_bill", "result": result, "state": self._state_unlocked()}
 
     def correct_pay_day(self, payload: dict[str, Any]) -> dict[str, Any]:
-        customer = _require_text(payload, "customer", "Customer name")
-        new_day = _require_text(payload, "new_day", "New pay day")
+        customer = _require_text(payload, "customer", "Customer name", allow_spaces=False)
+        new_day = _require_text(payload, "new_day", "New pay day", allow_spaces=False)
         with self.lock:
             result = BillAgent(self.memory).correct_pay_day(customer=customer, new_day=new_day)
             return {
@@ -245,7 +254,7 @@ class ShopApp:
             }
 
     def check_stock(self, payload: dict[str, Any]) -> dict[str, Any]:
-        item = _require_text(payload, "item", "Item name")
+        item = _require_text(payload, "item", "Item name", allow_spaces=False)
         stock_left = _require_int(payload, "stock_left", "Stock left", minimum=0, maximum=1_000_000)
         raw_low_at = payload.get("low_at")
         low_at = 10 if raw_low_at in (None, "") else _require_int(
@@ -256,8 +265,8 @@ class ShopApp:
             return {"action": "check_stock", "result": result, "state": self._state_unlocked()}
 
     def remind(self, payload: dict[str, Any]) -> dict[str, Any]:
-        customer = _require_text(payload, "customer", "Customer name")
-        today = _require_text(payload, "today", "Today")
+        customer = _require_text(payload, "customer", "Customer name", allow_spaces=False)
+        today = _require_text(payload, "today", "Today", allow_spaces=False)
         with self.lock:
             result = ReminderAgent(self.memory).remind(customer=customer, today=today)
             return {"action": "remind", "result": result, "state": self._state_unlocked()}
