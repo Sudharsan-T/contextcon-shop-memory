@@ -98,8 +98,31 @@ class SharedMemoryTests(unittest.TestCase):
     def test_demo_runs_end_to_end(self):
         text = run(LocalMemory())
         self.assertIn("Hold the reminder", text)
+        self.assertIn("annoy them", text)
         self.assertIn("200 rupees is pending", text)
         self.assertIn("Shared memory trace", text)
+        self.assertIn("Retrieval evidence (local mirror of memory_search; no Meko call made).", text)
+        self.assertIn("stock_agent -> memory_search(\"rice bill qty\")", text)
+        self.assertIn("from [bill_agent]", text)
+
+    def test_cross_agent_retrieval_trace_records_handoffs(self):
+        memory, bill, stock, reminder = shop()
+        bill.create_bill("Ravi", "rice", 5, 60, 100, "Thursday", "evening")
+        bill.correct_pay_day("Ravi", "Friday")
+        stock.check_stock("rice", stock_left=8)
+        reminder.remind("Ravi", today="Thursday")
+
+        ops = memory.ops()
+        self.assertTrue(all(op.backend == "local" for op in ops))
+        stock_recall = next(op for op in ops if op.op == "recall" and op.agent == "stock_agent")
+        self.assertEqual(stock_recall.mcp_tool, "memory_search")
+        self.assertIn(1, stock_recall.matched_seqs)
+        self.assertIn("bill_agent", stock_recall.source_agents)
+
+        rem_recall = next(op for op in ops if op.op == "recall" and op.agent == "reminder_agent")
+        self.assertEqual(rem_recall.mcp_tool, "memory_search")
+        self.assertEqual(set(rem_recall.matched_seqs), {1, 2, 3})
+        self.assertEqual(rem_recall.source_agents, ["bill_agent"])
 
 
 class MekoBoundaryTests(unittest.TestCase):
@@ -162,9 +185,11 @@ class MekoBoundaryTests(unittest.TestCase):
 
     def test_stubbed_demo_runs_through_meko_adapter(self):
         store = []
+        calls = []
         meko = MekoMemory(api_key="stub-key", datapack_id="stub-pack")
 
         def fake_call(tool, args):
+            calls.append((tool, args))
             if tool == "memory_add":
                 store.append({"text": args["text"], "agent_id": args["agent_id"]})
                 return {}
@@ -176,6 +201,13 @@ class MekoBoundaryTests(unittest.TestCase):
         output = run(meko)
         self.assertIn("200 rupees is pending", output)
         self.assertIn("Meko is set up", output)
+        self.assertIn("Retrieval evidence (live Meko MCP memory_search).", output)
+        search_calls = [args for tool, args in calls if tool == "memory_search"]
+        self.assertTrue(any(args.get("agent_id") == "stock_agent" for args in search_calls))
+        self.assertTrue(any(args.get("agent_id") == "reminder_agent" for args in search_calls))
+        ops = meko.ops()
+        self.assertTrue(all(op.backend == "meko" for op in ops))
+        self.assertTrue(any(op.op == "recall" and "bill_agent" in op.source_agents for op in ops))
 
     def test_meko_surfaces_mcp_error_envelopes(self):
         import io

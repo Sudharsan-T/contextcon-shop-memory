@@ -49,7 +49,7 @@ class BillAgent:
     def correct_pay_day(self, customer, new_day):
         """The customer corrects us once. Every agent must learn it."""
         records = [
-            r for r in self.memory.recall(f"{customer} preference pay_day")
+            r for r in self.memory.recall(f"{customer} preference pay_day", agent=self.name)
             if r.facts.get("customer") == customer
         ]
         old = latest(records, "preference")
@@ -71,7 +71,7 @@ class StockAgent:
 
     def check_stock(self, item, stock_left, low_at=10):
         bills = [
-            r for r in self.memory.recall(f"{item} bill qty")
+            r for r in self.memory.recall(f"{item} bill qty", agent=self.name)
             if r.kind == "bill" and r.facts.get("item") == item
         ]
         sold = sum(int(r.facts.get("qty", 0)) for r in bills)
@@ -96,7 +96,7 @@ class ReminderAgent:
 
     def remind(self, customer, today):
         records = [
-            r for r in self.memory.recall(f"{customer} bill preference due pay_day")
+            r for r in self.memory.recall(f"{customer} bill preference due pay_day", agent=self.name)
             if r.facts.get("customer") == customer
         ]
         bill = latest(records, "bill")
@@ -112,7 +112,7 @@ class ReminderAgent:
         elif today != pay_day:
             message = (
                 f"Hold the reminder. {customer} pays on {pay_day}. "
-                f"Today is {today}. Asking early will only annoy him."
+                f"Today is {today}. Asking early will only annoy them."
             )
             sent = False
         else:

@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import urllib.request
 from dataclasses import dataclass, field
 
@@ -50,6 +51,27 @@ class Memory:
         return out
 
 
+@dataclass
+class MemoryOp:
+    """One recorded write or retrieval against the shared memory store.
+
+    ``mcp_tool`` names the Meko MCP tool (``memory_add`` or ``memory_search``)
+    that corresponds to the operation. ``backend`` honestly records whether
+    that call hit ``local`` memory or ``meko`` Cloud.
+    """
+
+    op_id: int
+    op: str
+    mcp_tool: str
+    backend: str
+    agent: str
+    detail: str
+    result_count: int
+    matched_seqs: list[int] = field(default_factory=list)
+    source_agents: list[str] = field(default_factory=list)
+    elapsed_ms: float = 0.0
+
+
 class LocalMemory:
     """Simple shared store. Every agent reads and writes the same list."""
 
@@ -57,13 +79,30 @@ class LocalMemory:
 
     def __init__(self) -> None:
         self.records: list[Memory] = []
+        self._ops: list[MemoryOp] = []
 
     def remember(self, agent: str, kind: str, text: str) -> Memory:
+        started = time.perf_counter()
         record = Memory(agent=agent, kind=kind, text=text, seq=len(self.records) + 1)
         self.records.append(record)
+        self._ops.append(
+            MemoryOp(
+                op_id=len(self._ops) + 1,
+                op="remember",
+                mcp_tool="memory_add",
+                backend=self.name,
+                agent=agent,
+                detail=kind,
+                result_count=1,
+                matched_seqs=[record.seq],
+                source_agents=[agent],
+                elapsed_ms=round((time.perf_counter() - started) * 1000, 3),
+            )
+        )
         return record
 
-    def recall(self, query: str, limit: int = 10) -> list[Memory]:
+    def recall(self, query: str, limit: int = 10, agent: str = "") -> list[Memory]:
+        started = time.perf_counter()
         words = {w.lower() for w in re.findall(r"\w+", query) if len(w) > 2}
         scored = []
         for record in self.records:
@@ -72,10 +111,28 @@ class LocalMemory:
             if score:
                 scored.append((score, record.seq, record))
         scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
-        return [record for _, _, record in scored[:limit]]
+        results = [record for _, _, record in scored[:limit]]
+        self._ops.append(
+            MemoryOp(
+                op_id=len(self._ops) + 1,
+                op="recall",
+                mcp_tool="memory_search",
+                backend=self.name,
+                agent=agent or "caller",
+                detail=query,
+                result_count=len(results),
+                matched_seqs=[r.seq for r in results],
+                source_agents=sorted({r.agent for r in results}),
+                elapsed_ms=round((time.perf_counter() - started) * 1000, 3),
+            )
+        )
+        return results
 
     def all(self) -> list[Memory]:
         return list(self.records)
+
+    def ops(self) -> list[MemoryOp]:
+        return list(self._ops)
 
     def status(self) -> str:
         return "local store. Meko is not connected. No Meko call was made."
@@ -101,6 +158,8 @@ class MekoMemory:
     name: str = "meko"
     _seq: int = 0
     _local_trace: list[Memory] = field(default_factory=list)
+    _seq_by_text: dict[str, int] = field(default_factory=dict)
+    _ops: list[MemoryOp] = field(default_factory=list)
 
     def _require_config(self) -> None:
         missing = []
@@ -152,6 +211,7 @@ class MekoMemory:
 
     def remember(self, agent: str, kind: str, text: str) -> Memory:
         self._require_config()
+        started = time.perf_counter()
         self._seq += 1
         full_text = f"[{kind}] {text}"
         self._call_tool(
@@ -165,33 +225,71 @@ class MekoMemory:
         )
         record = Memory(agent=agent, kind=kind, text=text, seq=self._seq)
         self._local_trace.append(record)
+        self._seq_by_text[full_text] = record.seq
+        self._ops.append(
+            MemoryOp(
+                op_id=len(self._ops) + 1,
+                op="remember",
+                mcp_tool="memory_add",
+                backend=self.name,
+                agent=agent,
+                detail=kind,
+                result_count=1,
+                matched_seqs=[record.seq],
+                source_agents=[agent],
+                elapsed_ms=round((time.perf_counter() - started) * 1000, 3),
+            )
+        )
         return record
 
-    def recall(self, query: str, limit: int = 10) -> list[Memory]:
+    def recall(self, query: str, limit: int = 10, agent: str = "") -> list[Memory]:
         self._require_config()
-        result = self._call_tool(
-            "memory_search",
-            {"query": query, "limit": limit, "datapack_id": self.datapack_id},
-        )
+        started = time.perf_counter()
+        arguments: dict = {
+            "query": query,
+            "limit": limit,
+            "datapack_id": self.datapack_id,
+        }
+        if agent:
+            arguments["agent_id"] = agent
+        result = self._call_tool("memory_search", arguments)
         records = []
         for index, item in enumerate(_extract_results(result)):
             text = str(item.get("text") or item.get("content") or "")
             kind_match = re.match(r"\[(\w+)\]\s*(.*)", text, re.S)
             kind = kind_match.group(1) if kind_match else "memory"
             body = kind_match.group(2) if kind_match else text
+            matched_seq = self._seq_by_text.get(text)
             records.append(
                 Memory(
                     agent=str(item.get("agent_id") or "meko"),
                     kind=kind,
                     text=body,
-                    seq=index + 1,
+                    seq=matched_seq if matched_seq is not None else index + 1,
                 )
             )
+        self._ops.append(
+            MemoryOp(
+                op_id=len(self._ops) + 1,
+                op="recall",
+                mcp_tool="memory_search",
+                backend=self.name,
+                agent=agent or "caller",
+                detail=query,
+                result_count=len(records),
+                matched_seqs=[r.seq for r in records],
+                source_agents=sorted({r.agent for r in records}),
+                elapsed_ms=round((time.perf_counter() - started) * 1000, 3),
+            )
+        )
         return records
 
     def all(self) -> list[Memory]:
         # Only what this process wrote. Full listing in Meko is memory_get_all.
         return list(self._local_trace)
+
+    def ops(self) -> list[MemoryOp]:
+        return list(self._ops)
 
     def check_datapack(self) -> dict:
         """Read the datapack through the REST API to prove the key works."""

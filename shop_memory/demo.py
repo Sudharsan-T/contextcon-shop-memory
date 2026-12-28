@@ -53,6 +53,22 @@ def run(memory=None):
     for record in memory.all():
         clean = re.sub(r"\s+\w+=[^\s]+", "", record.text)
         lines.append(f"{record.seq}. {record.agent} [{record.kind}] {clean}")
+    recall_ops = [op for op in memory.ops() if op.op == "recall"]
+    if recall_ops:
+        lines.append("")
+        mode_note = (
+            "live Meko MCP memory_search"
+            if memory.name == "meko"
+            else "local mirror of memory_search; no Meko call made"
+        )
+        lines.append(f"Retrieval evidence ({mode_note}).")
+        for op in recall_ops:
+            seqs = ", ".join(f"#{s}" for s in op.matched_seqs) or "none"
+            sources = ", ".join(op.source_agents) or "none"
+            lines.append(
+                f"{op.op_id}. {op.agent} -> {op.mcp_tool}(\"{op.detail}\") "
+                f"read [{seqs}] from [{sources}] ({op.elapsed_ms:.2f} ms)"
+            )
     return "\n".join(lines)
 
 
