@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: contextcon-shop-memory
+    runtime: python
+    plan: free
+    branch: main
+    autoDeploy: true
+    buildCommand: python3 -m py_compile shop_memory/*.py
+    startCommand: python3 -m shop_memory.web --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: TRUST_PROXY
+        value: "1"
+      # Optional live Meko Cloud MCP credentials (set in Render Dashboard, never commit values).
+      # Leaving both unset runs the honest zero-secret LocalMemory demo.
+      - key: MEKO_API_KEY
+        sync: false
+      - key: MEKO_DATAPACK_ID
+        sync: false
