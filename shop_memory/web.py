@@ -449,10 +449,24 @@ class ShopApp:
             return {"action": "reset", "state": self._state_unlocked()}
 
 
+def _default_port() -> int:
+    raw = os.environ.get("PORT", "8000").strip()
+    try:
+        port = int(raw)
+    except ValueError:
+        return 8000
+    return port if 1 <= port <= 65535 else 8000
+
+
+def _trust_proxy_enabled() -> bool:
+    return os.environ.get("TRUST_PROXY", "").strip().lower() in ("1", "true", "yes")
+
+
 def _make_handler(
     app: ShopApp,
     limiter: _RateLimiter,
     allowed_origins: set[str],
+    trust_proxy: bool = False,
 ) -> type[BaseHTTPRequestHandler]:
     class ShopHandler(BaseHTTPRequestHandler):
         server_version = "ShopMemory"
@@ -462,6 +476,16 @@ def _make_handler(
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             # Keep server output concise unless debugging.
             pass
+
+        def _client_ip(self) -> str:
+            if trust_proxy:
+                fwd = self.headers.get("X-Forwarded-For", "")
+                if fwd:
+                    # Use the rightmost hop appended by the trusted proxy to avoid client spoofing.
+                    hops = [h.strip() for h in fwd.split(",") if h.strip()]
+                    if hops:
+                        return hops[-1][:64]
+            return self.client_address[0] if self.client_address else "unknown"
 
         def _origin_allowed(self, origin: str) -> tuple[bool, str]:
             norm = origin.strip().rstrip("/").lower()
@@ -527,8 +551,7 @@ def _make_handler(
                 pass
 
         def _check_rate_limit(self, bucket: str) -> None:
-            client_ip = self.client_address[0] if self.client_address else "unknown"
-            ok, retry_after = limiter.allow(client_ip, bucket)
+            ok, retry_after = limiter.allow(self._client_ip(), bucket)
             if not ok:
                 self._send_json(
                     HTTPStatus.TOO_MANY_REQUESTS,
@@ -588,6 +611,29 @@ def _make_handler(
                     HTTPStatus.INTERNAL_SERVER_ERROR,
                     {"error": "Unexpected server error while handling request."},
                 )
+
+        def do_HEAD(self) -> None:  # noqa: N802
+            if len(self.path) > MAX_PATH_BYTES:
+                self.send_response(HTTPStatus.REQUEST_URI_TOO_LONG)
+                self._send_security_headers()
+                self.end_headers()
+                return
+            path = urlparse(self.path).path
+            if path in ("/", "/index.html"):
+                index_path = STATIC_DIR / "index.html"
+                status = HTTPStatus.OK if index_path.is_file() else HTTPStatus.NOT_FOUND
+                ctype = "text/html; charset=utf-8" if status == HTTPStatus.OK else "application/json; charset=utf-8"
+            elif path == "/api/health":
+                status = HTTPStatus.OK
+                ctype = "application/json; charset=utf-8"
+            else:
+                status = HTTPStatus.NOT_FOUND
+                ctype = "application/json; charset=utf-8"
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-store")
+            self._send_security_headers()
+            self.end_headers()
 
         def do_OPTIONS(self) -> None:  # noqa: N802
             origin = self.headers.get("Origin")
@@ -716,19 +762,28 @@ def create_server(
     *,
     rate_limit_read: int = DEFAULT_READ_RATE_LIMIT,
     rate_limit_write: int = DEFAULT_WRITE_RATE_LIMIT,
+    trust_proxy: bool | None = None,
 ) -> ThreadingHTTPServer:
     """Create the HTTP server bound to host:port using the provided or default memory."""
     app = ShopApp(memory=memory)
     limiter = _RateLimiter(read_limit=rate_limit_read, write_limit=rate_limit_write)
     allowed_origins = _parse_allowed_origins()
-    return ThreadingHTTPServer((host, port), _make_handler(app, limiter, allowed_origins))
+    resolved_trust = _trust_proxy_enabled() if trust_proxy is None else trust_proxy
+    return ThreadingHTTPServer((host, port), _make_handler(app, limiter, allowed_origins, trust_proxy=resolved_trust))
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Run the Shop Memory web interface.")
     parser.add_argument("--host", default="127.0.0.1", help="Host interface to bind (default: 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=8000, help="Port to listen on (default: 8000)")
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=_default_port(),
+        help="Port to listen on (default: $PORT or 8000)",
+    )
     args = parser.parse_args(argv)
+    if not (1 <= args.port <= 65535):
+        parser.error("--port must be between 1 and 65535")
 
     server = create_server(host=args.host, port=args.port)
     host, port = server.server_address[:2]

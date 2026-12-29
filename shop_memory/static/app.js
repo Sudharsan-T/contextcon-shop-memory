@@ -337,23 +337,53 @@
   }
 
   async function api(path, options = {}) {
-    const response = await fetch(path, {
-      headers: {
-        "Content-Type": "application/json",
-        ...(options.headers || {}),
-      },
-      ...options,
-    });
-    let payload = {};
+    const callerSignal = options.signal;
+    const timeoutController = new AbortController();
+    let timedOut = false;
+    const timer = window.setTimeout(() => {
+      timedOut = true;
+      timeoutController.abort();
+    }, 25000);
+    const onCallerAbort = () => timeoutController.abort();
+    if (callerSignal) {
+      if (callerSignal.aborted) {
+        window.clearTimeout(timer);
+        const abortErr = new Error("Aborted");
+        abortErr.name = "AbortError";
+        throw abortErr;
+      }
+      callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    }
     try {
-      payload = await response.json();
-    } catch {
-      payload = {};
+      const response = await fetch(path, {
+        ...options,
+        signal: timeoutController.signal,
+        headers: {
+          "Content-Type": "application/json",
+          ...(options.headers || {}),
+        },
+      });
+      let payload = {};
+      try {
+        payload = await response.json();
+      } catch {
+        payload = {};
+      }
+      if (!response.ok) {
+        throw new Error(payload.error || `Request failed (${response.status}).`);
+      }
+      return payload;
+    } catch (err) {
+      if (timedOut) {
+        throw new Error("Server took too long to respond (if hosted on a free tier, it may be waking up). Try again.");
+      }
+      throw err;
+    } finally {
+      window.clearTimeout(timer);
+      if (callerSignal) {
+        callerSignal.removeEventListener("abort", onCallerAbort);
+      }
     }
-    if (!response.ok) {
-      throw new Error(payload.error || `Request failed (${response.status}).`);
-    }
-    return payload;
   }
 
   function openModal(dialog, trigger) {
@@ -765,6 +795,7 @@
       els.traceCounts.textContent = `${allOps.length} ${allOps.length === 1 ? "op" : "ops"} · ${readOps.length} reads · ${writeOps.length} writes`;
     }
 
+    const recordBySeq = new Map(state.records.map((r) => [r.seq, r]));
     const crossAgentReads = readOps.filter((op) =>
       (op.source_agents || []).some((src) => src !== op.agent)
     );
@@ -778,9 +809,22 @@
         }
         const sourceOps = latestByAgent.size > 0 ? Array.from(latestByAgent.values()) : crossAgentReads.slice(-2);
         const highlights = sourceOps.map((op) => {
-          const others = (op.source_agents || []).filter((src) => src !== op.agent).join(", ");
-          const seqs = (op.matched_seqs || []).map((s) => `#${s}`).join(", ");
-          return `${op.agent} read ${seqs} from ${others}`;
+          const externalSeqs = (op.matched_seqs || []).filter((s) => {
+            const rec = recordBySeq.get(s);
+            return rec ? rec.agent !== op.agent : true;
+          });
+          const seqList = externalSeqs.length > 0 ? externalSeqs : (op.matched_seqs || []);
+          const others = Array.from(
+            new Set(
+              seqList
+                .map((s) => recordBySeq.get(s)?.agent)
+                .filter((ag) => ag && ag !== op.agent)
+            )
+          );
+          const fallbackOthers = (op.source_agents || []).filter((src) => src !== op.agent);
+          const writerLabel = (others.length > 0 ? others : fallbackOthers).join(", ");
+          const seqLabel = seqList.map((s) => `#${s}`).join(", ");
+          return `${op.agent} read ${seqLabel} from ${writerLabel}`;
         });
         els.demoMomentText.textContent = `${highlights.join(" · ")} — zero direct agent-to-agent calls.`;
         els.demoMomentCallout.hidden = false;
@@ -804,7 +848,6 @@
     els.traceEmpty.hidden = true;
     els.traceList.hidden = false;
     els.traceList.textContent = "";
-    const recordBySeq = new Map(state.records.map((r) => [r.seq, r]));
 
     for (const op of filtered) {
       const isRead = op.op === "recall";

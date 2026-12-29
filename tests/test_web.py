@@ -374,6 +374,81 @@ class WebFrontendTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=5)
 
+    def test_head_health_and_root_return_200_with_security_headers(self):
+        for path, expected_ct in (("/api/health", "application/json"), ("/", "text/html")):
+            req = urllib.request.Request(f"{self.base_url}{path}", method="HEAD")
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn(expected_ct, resp.headers.get("Content-Type", ""))
+                self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+                self.assertEqual(resp.headers.get("X-Frame-Options"), "DENY")
+                self.assertEqual(resp.read(), b"")
+
+        miss = urllib.request.Request(f"{self.base_url}/api/missing", method="HEAD")
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(miss, timeout=5)
+        with ctx.exception as err:
+            self.assertEqual(err.code, 404)
+
+    def test_default_port_reads_env_and_trust_proxy_isolates_rate_limits(self):
+        import os
+        from unittest.mock import patch
+        from shop_memory.web import _default_port
+
+        with patch.dict(os.environ, {"PORT": "9123"}):
+            self.assertEqual(_default_port(), 9123)
+        with patch.dict(os.environ, {"PORT": "not-a-port"}):
+            self.assertEqual(_default_port(), 8000)
+        with patch.dict(os.environ, {"PORT": "99999"}):
+            self.assertEqual(_default_port(), 8000)
+
+        server = create_server(
+            host="127.0.0.1",
+            port=0,
+            memory=LocalMemory(),
+            rate_limit_read=1,
+            rate_limit_write=1,
+            trust_proxy=True,
+        )
+        host, port = server.server_address[:2]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            # Two distinct rightmost proxy IPs each get their own bucket even if client prepends spoofed value
+            r1 = urllib.request.Request(f"http://{host}:{port}/api/state", headers={"X-Forwarded-For": "spoofed, 203.0.113.10"})
+            with urllib.request.urlopen(r1, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+
+            r2 = urllib.request.Request(f"http://{host}:{port}/api/state", headers={"X-Forwarded-For": "spoofed, 203.0.113.11"})
+            with urllib.request.urlopen(r2, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+
+            r1_again = urllib.request.Request(f"http://{host}:{port}/api/state", headers={"X-Forwarded-For": "different-spoof, 203.0.113.10"})
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(r1_again, timeout=5)
+            with ctx.exception as err:
+                self.assertEqual(err.code, 429)
+
+            # Matching HTTPS Host/Origin behind Render proxy succeeds with HSTS
+            demo_req = urllib.request.Request(
+                f"http://{host}:{port}/api/demo",
+                data=b"{}",
+                headers={
+                    "Content-Type": "application/json",
+                    "Host": "contextcon-shop-memory.onrender.com",
+                    "Origin": "https://contextcon-shop-memory.onrender.com",
+                    "X-Forwarded-Proto": "https",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(demo_req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn("max-age=", resp.headers.get("Strict-Transport-Security", ""))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
 
 if __name__ == "__main__":
     unittest.main()
