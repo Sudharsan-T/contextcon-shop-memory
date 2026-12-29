@@ -7,7 +7,7 @@ No key is needed. With Meko values set, the same story uses Meko.
 import re
 
 from .agents import BillAgent, ReminderAgent, StockAgent
-from .memory import make_memory
+from .memory import make_memory, missing_meko_env
 
 
 def run(memory=None):
@@ -18,6 +18,13 @@ def run(memory=None):
     lines = []
 
     lines.append(f"Memory: {memory.status()}")
+    if memory.name == "local":
+        missing = missing_meko_env()
+        if missing:
+            lines.append(
+                f"Missing Meko env vars: {', '.join(missing)}. "
+                "Export both to switch to live Meko Cloud MCP."
+            )
     lines.append("")
     lines.append("Day one. Ravi buys rice at the shop.")
     result = bill.create_bill(

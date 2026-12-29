@@ -11,6 +11,7 @@ from shop_memory.memory import (
     _extract_results,
     _parse_mcp_response,
     make_memory,
+    missing_meko_env,
 )
 
 
@@ -127,12 +128,25 @@ class SharedMemoryTests(unittest.TestCase):
 
 class MekoBoundaryTests(unittest.TestCase):
     def test_no_key_or_partial_key_stays_local_and_honest(self):
-        for env in [{}, {"MEKO_API_KEY": "only-key"}, {"MEKO_DATAPACK_ID": "only-pack"}]:
+        for env, expected_missing in [
+            ({}, ["MEKO_API_KEY", "MEKO_DATAPACK_ID"]),
+            ({"MEKO_API_KEY": "only-key"}, ["MEKO_DATAPACK_ID"]),
+            ({"MEKO_DATAPACK_ID": "only-pack"}, ["MEKO_API_KEY"]),
+        ]:
             with self.subTest(env=list(env)):
                 with patch.dict(os.environ, env, clear=True):
                     memory = make_memory()
+                    self.assertEqual(missing_meko_env(), expected_missing)
                 self.assertIsInstance(memory, LocalMemory)
+                self.assertIn("local memory", memory.status())
                 self.assertIn("not connected", memory.status())
+
+    def test_cli_demo_reports_missing_meko_env_vars_honestly(self):
+        with patch.dict(os.environ, {"MEKO_API_KEY": "secret-do-not-print"}, clear=True):
+            output = run(LocalMemory())
+        self.assertIn("Memory: local memory (in-process). Meko is not connected.", output)
+        self.assertIn("Missing Meko env vars: MEKO_DATAPACK_ID.", output)
+        self.assertNotIn("secret-do-not-print", output)
 
     def test_meko_without_key_refuses_instead_of_faking(self):
         meko = MekoMemory(api_key="", datapack_id="")

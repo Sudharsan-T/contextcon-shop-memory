@@ -4,6 +4,7 @@
   const state = {
     backend: "local",
     status: "",
+    missingEnv: [],
     resettable: true,
     endpoints: {
       mcp: "https://mcp.mekodata.ai/mcp",
@@ -39,11 +40,11 @@
       kind: "bill",
       kindLabel: "Bill + Preference",
       badgeClass: "badge--mint",
-      tool: "memory_add",
+      tool: "remember() · preview",
       leftRole: "Writer agent",
       leftName: "bill_agent",
       leftTag: "create_bill()",
-      pipeOp: "memory_add",
+      pipeOp: "remember()",
       pipeArrow: "→",
       hubSeq: "#1, #2",
       pipeRightOp: "portable facts",
@@ -62,11 +63,11 @@
       kind: "preference",
       kindLabel: "Correction",
       badgeClass: "badge--peach",
-      tool: "memory_add",
+      tool: "remember() · preview",
       leftRole: "Writer agent",
       leftName: "bill_agent",
       leftTag: "correct_pay_day()",
-      pipeOp: "memory_add",
+      pipeOp: "remember()",
       pipeArrow: "→",
       hubSeq: "#3",
       pipeRightOp: "newer ts=",
@@ -85,11 +86,11 @@
       kind: "stock_alert",
       kindLabel: "Cross-agent read",
       badgeClass: "badge--coral",
-      tool: "memory_search",
+      tool: "recall() · preview",
       leftRole: "Reader agent",
       leftName: "stock_agent",
       leftTag: "check_stock('rice')",
-      pipeOp: "memory_search",
+      pipeOp: "recall()",
       pipeArrow: "←",
       hubSeq: "#1",
       pipeRightOp: "8 left ≤ 10",
@@ -108,11 +109,11 @@
       kind: "decision",
       kindLabel: "Held early",
       badgeClass: "badge--peach",
-      tool: "memory_search",
+      tool: "recall() · preview",
       leftRole: "Reader agent",
       leftName: "reminder_agent",
       leftTag: "remind('Ravi','Thu')",
-      pipeOp: "memory_search",
+      pipeOp: "recall()",
       pipeArrow: "←",
       hubSeq: "#1, #2, #3",
       pipeRightOp: "Thu ≠ Fri",
@@ -131,11 +132,11 @@
       kind: "decision",
       kindLabel: "Sent on day",
       badgeClass: "badge--sent",
-      tool: "memory_search",
+      tool: "recall() · preview",
       leftRole: "Reader agent",
       leftName: "reminder_agent",
       leftTag: "remind('Ravi','Fri')",
-      pipeOp: "memory_search",
+      pipeOp: "recall()",
       pipeArrow: "←",
       hubSeq: "#1, #2, #3",
       pipeRightOp: "Fri == Fri",
@@ -154,18 +155,18 @@
       kind: "decision",
       kindLabel: "Verified handoff",
       badgeClass: "badge--yellow",
-      tool: "ops()",
+      tool: "ops() · preview",
       leftRole: "Audited flow",
       leftName: "3 agents",
       leftTag: "0 direct calls",
       pipeOp: "read + write",
       pipeArrow: "⇄",
       hubSeq: "#1–#6",
-      pipeRightOp: "1:1 MCP map",
+      pipeRightOp: "no fake trace",
       pipeRightArrow: "→",
       rightRole: "Proof",
       rightName: "Full trace",
-      rightTag: "LOCAL / MEKO",
+      rightTag: "LOCAL until keys set",
       title: "Every handoff is inspectable and honest",
       body: "Inspect matched #seq chips, caller ← writer handoffs, and elapsed ms in the trace panel below. Export MEKO_API_KEY and MEKO_DATAPACK_ID to run the same graph on Meko Cloud.",
       targetSeq: 1,
@@ -291,6 +292,7 @@
     backendDialogBox: document.getElementById("backend-dialog-status-box"),
     backendDialogMode: document.getElementById("backend-dialog-mode"),
     backendDialogStatus: document.getElementById("backend-dialog-status"),
+    backendMissingEnv: document.getElementById("backend-missing-env"),
     endpointMcp: document.getElementById("endpoint-mcp"),
     endpointRest: document.getElementById("endpoint-rest"),
 
@@ -457,6 +459,7 @@
   function applyServerState(next) {
     state.backend = next.backend || "local";
     state.status = next.status || "";
+    state.missingEnv = Array.isArray(next.missing_env) ? next.missing_env : [];
     state.resettable = Boolean(next.resettable);
     if (next.endpoints) state.endpoints = next.endpoints;
     state.records = Array.isArray(next.records) ? next.records : [];
@@ -497,26 +500,46 @@
     }
   }
 
+  function formatMissingEnvNote() {
+    if (state.backend === "meko") return "";
+    if (state.missingEnv.length === 0) return "";
+    return `Missing ${state.missingEnv.join(" and ")}`;
+  }
+
   function renderHeaderAndMetrics() {
     const isMeko = state.backend === "meko";
-    els.backendPillLabel.textContent = isMeko ? "Meko MCP" : "Local store";
+    const missingNote = formatMissingEnvNote();
+    els.backendPillLabel.textContent = isMeko ? "Meko MCP" : "Local memory";
     els.backendPill.classList.toggle("status-pill--meko", isMeko);
     els.backendPill.classList.toggle("status-pill--local", !isMeko);
 
     els.statusBanner.classList.toggle("status-banner--meko", isMeko);
-    els.statusBannerText.textContent = state.status
-      ? `Memory: ${state.status}`
-      : isMeko
-      ? "Memory: Meko MCP backend active."
-      : "Memory: local store. Meko is not connected.";
+    if (isMeko) {
+      els.statusBannerText.textContent = state.status
+        ? `Memory: ${state.status}`
+        : "Memory: Meko MCP backend active.";
+    } else if (missingNote) {
+      els.statusBannerText.textContent = `Memory: local memory (in-process). Meko is not connected (${missingNote}). No Meko call was made.`;
+    } else {
+      els.statusBannerText.textContent = state.status
+        ? `Memory: ${state.status}`
+        : "Memory: local memory (in-process). Meko is not connected. No Meko call was made.";
+    }
 
     els.backendDialogBox.classList.toggle("callout-box--meko", isMeko);
-    els.backendDialogMode.textContent = isMeko ? "Meko Cloud MCP" : "Local in-process store";
+    els.backendDialogMode.textContent = isMeko ? "Meko Cloud MCP" : "Local memory (in-process)";
     els.backendDialogStatus.textContent = state.status || "No status reported.";
+    if (els.backendMissingEnv) {
+      els.backendMissingEnv.textContent = isMeko
+        ? "None (MEKO_API_KEY and MEKO_DATAPACK_ID are set)"
+        : state.missingEnv.length > 0
+        ? state.missingEnv.join(", ")
+        : "MEKO_API_KEY / MEKO_DATAPACK_ID not active in this LocalMemory session";
+    }
     els.endpointMcp.textContent = state.endpoints.mcp;
     els.endpointRest.textContent = state.endpoints.rest;
 
-    els.flowBackendLabel.textContent = isMeko ? "Meko MCP" : "Local store";
+    els.flowBackendLabel.textContent = isMeko ? "Meko MCP" : "Local memory";
 
     els.resetBtn.disabled = !state.resettable;
     els.resetBtn.title = state.resettable
@@ -782,10 +805,11 @@
 
   function renderTrace() {
     const isMeko = state.backend === "meko";
+    const missingNote = formatMissingEnvNote();
     if (els.traceSubtitle) {
       els.traceSubtitle.textContent = isMeko
         ? `Live Meko MCP calls to ${state.endpoints.mcp} (memory_add / memory_search with agent_id attribution).`
-        : "Local mirror — no Meko call made. Maps 1:1 to Meko MCP memory_add and memory_search when credentials are exported.";
+        : `Local memory trace — no Meko call was made.${missingNote ? ` ${missingNote}.` : ""} Maps 1:1 to Meko MCP memory_add and memory_search once MEKO_API_KEY and MEKO_DATAPACK_ID are exported.`;
     }
 
     const allOps = state.trace || [];
@@ -856,18 +880,19 @@
 
       const meta = el("div", "trace-row-meta");
       meta.appendChild(el("span", "seq-stamp", `#${op.op_id}`));
+      const isOpMeko = op.backend === "meko";
       meta.appendChild(
         el(
           "span",
-          `badge ${op.backend === "meko" ? "badge--sent" : "badge--neutral"}`,
-          op.backend === "meko" ? "MEKO MCP" : "LOCAL"
+          `badge ${isOpMeko ? "badge--sent" : "badge--neutral"}`,
+          isOpMeko ? "MEKO MCP" : "LOCAL"
         )
       );
       meta.appendChild(
         el(
           "span",
           `badge ${isRead ? "badge--held" : "badge--bill"}`,
-          op.mcp_tool
+          isOpMeko ? op.mcp_tool : `local ${op.op}`
         )
       );
       meta.appendChild(el("span", "trace-agent", op.agent));
@@ -879,11 +904,12 @@
       meta.appendChild(el("span", "trace-ms", `${Number(op.elapsed_ms || 0).toFixed(2)} ms`));
 
       const body = el("div", "trace-row-body");
+      const baseDetail = isRead ? `Query: “${op.detail}”` : `Saved kind: ${op.detail}`;
       body.appendChild(
         el(
           "span",
           "trace-detail",
-          isRead ? `Query: “${op.detail}”` : `Saved kind: ${op.detail}`
+          isOpMeko ? baseDetail : `${baseDetail} · maps to ${op.mcp_tool}`
         )
       );
 
@@ -919,30 +945,32 @@
         const isRead = op.op === "recall";
         const seqs = (op.matched_seqs || []).map((s) => `#${s}`).join(", ") || "none";
         const writers = (op.source_agents || []).join(", ") || "none";
+        const isOpMeko = op.backend === "meko";
+        const opLabel = isOpMeko ? op.mcp_tool || (isRead ? "memory_search" : "memory_add") : `local ${op.op}`;
         return {
           num: String(op.op_id || i + 1).padStart(2, "0"),
           shortTitle: isRead ? "Read" : op.detail || "Write",
           shortSub: op.agent,
           badgeClass: isRead ? "badge--peach" : "badge--mint",
           kindLabel: isRead ? "Recall op" : "Remember op",
-          tool: op.mcp_tool || (isRead ? "memory_search" : "memory_add"),
+          tool: opLabel,
           leftRole: isRead ? "Reader agent" : "Writer agent",
           leftName: op.agent,
           leftTag: op.op,
-          pipeOp: op.mcp_tool || op.op,
+          pipeOp: opLabel,
           pipeArrow: isRead ? "←" : "→",
           hubSeq: seqs,
           pipeRightOp: `${Number(op.elapsed_ms || 0).toFixed(2)} ms`,
           pipeRightArrow: "→",
           rightRole: isRead ? "Source writer(s)" : "Saved kind",
           rightName: isRead ? writers : op.detail || "memory",
-          rightTag: isMeko ? "MEKO MCP" : "LOCAL",
+          rightTag: isOpMeko ? "MEKO MCP" : "LOCAL",
           title: isRead
             ? `${op.agent} searched “${op.detail}”`
             : `${op.agent} wrote ${op.detail} (${seqs})`,
           body: isRead
-            ? `Returned ${op.result_count} record(s) [${seqs}] authored by [${writers}] via ${isMeko ? "live Meko MCP memory_search" : "local mirror of memory_search"}.`
-            : `Persisted record ${seqs} into ${isMeko ? "Meko Cloud MCP" : "in-process LocalMemory"} so other agents can immediately recall it.`,
+            ? `Returned ${op.result_count} record(s) [${seqs}] authored by [${writers}] via ${isOpMeko ? "live Meko MCP memory_search" : "local in-process recall (no Meko call made)"}.`
+            : `Persisted record ${seqs} into ${isOpMeko ? "Meko Cloud MCP" : "in-process LocalMemory (no Meko call made)"} so other agents can immediately recall it.`,
           targetSeq: (op.matched_seqs || [])[0] || null,
         };
       });
@@ -983,7 +1011,7 @@
         els.vizStatusChip.textContent = isMeko ? "Story + Live Meko" : "Story + Live data";
         els.vizStatusChip.className = "badge badge--yellow";
       } else {
-        els.vizStatusChip.textContent = "Preview guide";
+        els.vizStatusChip.textContent = "Preview guide (static)";
         els.vizStatusChip.className = "badge badge--peach";
       }
     }
@@ -1019,7 +1047,7 @@
     els.vizLeftTag.textContent = cur.leftTag;
     els.vizPipeOp.textContent = cur.pipeOp;
     els.vizPipeArrow.textContent = cur.pipeArrow;
-    els.vizHubTitle.textContent = isMeko ? "Meko Cloud" : "Local Store";
+    els.vizHubTitle.textContent = isMeko ? "Meko Cloud" : "Local Memory";
     els.vizHubSeq.textContent = cur.hubSeq;
     els.vizPipeRightOp.textContent = cur.pipeRightOp;
     els.vizPipeRightArrow.textContent = cur.pipeRightArrow;

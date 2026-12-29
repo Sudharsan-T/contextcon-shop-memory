@@ -78,9 +78,9 @@
             </p>
             <div class="hero-tags" aria-label="Core guarantees">
               <span class="micro-pill micro-pill--yellow">0 direct calls</span>
-              <span class="micro-pill micro-pill--mint">1:1 MCP trace</span>
+              <span class="micro-pill micro-pill--mint">Read/write trace</span>
               <span class="micro-pill micro-pill--peach">ts= correction override</span>
-              <span class="micro-pill micro-pill--coral">Zero fake traffic</span>
+              <span class="micro-pill micro-pill--coral">Zero fake trace</span>
             </div>
           </div>
 
@@ -149,7 +149,7 @@
                   Live ops (<span id="viz-live-count">0</span>)
                 </button>
               </div>
-              <span id="viz-status-chip" class="badge badge--peach">Preview guide</span>
+              <span id="viz-status-chip" class="badge badge--peach">Preview guide (static)</span>
             </div>
           </div>
 
@@ -167,7 +167,7 @@
               </div>
 
               <div class="viz-pipe" aria-hidden="true">
-                <span class="viz-pipe-label" id="viz-pipe-op">memory_add</span>
+                <span class="viz-pipe-label" id="viz-pipe-op">remember()</span>
                 <span class="viz-pipe-line">
                   <span class="viz-pipe-arrow" id="viz-pipe-arrow">→</span>
                 </span>
@@ -175,7 +175,7 @@
 
               <div class="viz-hub" id="viz-hub">
                 <span class="micro-label">Shared Memory Hub</span>
-                <strong id="viz-hub-title">Local Store</strong>
+                <strong id="viz-hub-title">Local Memory</strong>
                 <span class="viz-hub-seq" id="viz-hub-seq">#1, #2</span>
               </div>
 
@@ -197,7 +197,7 @@
               <div class="viz-caption-meta">
                 <span class="step-badge" id="viz-step-badge">Step 01 / 06</span>
                 <span class="badge badge--mint" id="viz-caption-kind">Bill</span>
-                <span class="badge badge--neutral" id="viz-caption-tool">memory_add</span>
+                <span class="badge badge--neutral" id="viz-caption-tool">remember() · preview</span>
               </div>
               <h3 id="viz-caption-title">Ravi buys 5 rice on Thursday promise</h3>
               <p id="viz-caption-body">
@@ -702,7 +702,7 @@
               </div>
               <div class="flow-hub">
                 <strong>Shared Memory</strong>
-                <span id="flow-backend-label">Local store</span>
+                <span id="flow-backend-label">Local memory</span>
               </div>
               <div class="flow-pair">
                 <div class="flow-node">
@@ -839,8 +839,9 @@
               <p class="panel-kicker">Sponsor Proof · Read / Write Audit</p>
               <h2 id="trace-heading">Retrieval &amp; handoff trace</h2>
               <p id="trace-subtitle" class="trace-subtitle">
-                Local mirror — no Meko call made. Maps 1:1 to Meko MCP
-                <code>memory_add</code> and <code>memory_search</code>.
+                Local memory trace — no Meko call was made. Maps 1:1 to Meko MCP
+                <code>memory_add</code> and <code>memory_search</code> once
+                <code>MEKO_API_KEY</code> and <code>MEKO_DATAPACK_ID</code> are set.
               </p>
             </div>
             <div class="trace-controls">
@@ -866,8 +867,9 @@
 
           <div id="trace-empty" class="trace-empty">
             <p>
-              No memory operations recorded yet. Click <strong>Run Ravi story</strong>
-              to inspect every write and cross-agent <code>recall()</code> handoff.
+              No operations recorded yet — no fake trace is preloaded. Click
+              <strong>Run Ravi story</strong> to inspect real writes and cross-agent
+              <code>recall()</code> handoffs.
             </p>
           </div>
 
@@ -972,8 +974,20 @@
       </div>
       <div class="modal-body">
         <div class="callout-box" id="backend-dialog-status-box">
-          <strong id="backend-dialog-mode">Local store</strong>
+          <strong id="backend-dialog-mode">Local memory (in-process)</strong>
           <p id="backend-dialog-status"></p>
+        </div>
+        <div class="dialog-section">
+          <h3>Meko environment check</h3>
+          <dl class="facts-dl">
+            <div>
+              <dt>Missing env vars</dt>
+              <dd id="backend-missing-env">Checking…</dd>
+            </div>
+          </dl>
+          <p class="muted-note">
+            No Meko call is attempted while either variable is missing.
+          </p>
         </div>
         <div class="dialog-section">
           <div class="dialog-section-head">

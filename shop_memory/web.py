@@ -32,6 +32,7 @@ from .memory import (
     MekoMemory,
     MekoNotConfigured,
     make_memory,
+    missing_meko_env,
     redact_secrets,
 )
 
@@ -315,6 +316,7 @@ class ShopApp:
         return {
             "backend": self.memory.name,
             "status": self.memory.status(),
+            "missing_env": missing_meko_env() if isinstance(self.memory, LocalMemory) else [],
             "resettable": isinstance(self.memory, LocalMemory),
             "endpoints": {
                 "mcp": MEKO_MCP_URL,

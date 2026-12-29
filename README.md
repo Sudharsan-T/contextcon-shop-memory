@@ -65,6 +65,7 @@ In a small shop, the bill book, stock list, and reminder notes live in different
 
 ## Key Docs
 
+* [`DEMO.md`](DEMO.md) — Exact judge click-by-click walkthrough (expected outputs, honest local labels, missing Meko key note)
 * [`SUBMISSION.md`](SUBMISSION.md) — ContextCon submission draft, rubric mapping, Render settings & honest limits
 * [`render.yaml`](render.yaml) — One-click Render deployment Blueprint
 * [`CAPTAIN.md`](CAPTAIN.md) — Judge criteria & weights, tested gap audit, task tracker

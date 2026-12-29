@@ -163,7 +163,17 @@ class LocalMemory:
         return list(self._ops)
 
     def status(self) -> str:
-        return "local store. Meko is not connected. No Meko call was made."
+        return "local memory (in-process). Meko is not connected. No Meko call was made."
+
+
+def missing_meko_env() -> list[str]:
+    """Return missing Meko environment variable names (never values)."""
+    missing = []
+    if not os.environ.get("MEKO_API_KEY"):
+        missing.append("MEKO_API_KEY")
+    if not os.environ.get("MEKO_DATAPACK_ID"):
+        missing.append("MEKO_DATAPACK_ID")
+    return missing
 
 
 class MekoNotConfigured(RuntimeError):

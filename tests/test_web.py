@@ -40,6 +40,9 @@ class WebFrontendTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("text/html", ctype)
         self.assertIn("Shop Memory", html)
+        self.assertIn("Preview guide (static)", html)
+        self.assertIn("no fake trace is preloaded", html)
+        self.assertIn("Missing env vars", html)
         self.assertIn('href="/static/styles.css"', html)
         self.assertIn('src="/static/app.js"', html)
 
@@ -59,6 +62,8 @@ class WebFrontendTests(unittest.TestCase):
         self.assertIn("javascript", ctype)
         self.assertIn("/api/state", js)
         self.assertIn("AbortController", js)
+        self.assertIn("local ${op.op}", js)
+        self.assertIn("Local memory", js)
 
     def test_health_and_initial_empty_state(self):
         status, _, raw = self._request("/api/health")
@@ -69,9 +74,12 @@ class WebFrontendTests(unittest.TestCase):
         self.assertEqual(status, 200)
         data = json.loads(raw)
         self.assertEqual(data["backend"], "local")
+        self.assertIn("local memory", data["status"])
         self.assertIn("not connected", data["status"])
+        self.assertIsInstance(data["missing_env"], list)
         self.assertTrue(data["resettable"])
         self.assertEqual(data["records"], [])
+        self.assertEqual(data["trace"], [])
         self.assertEqual(data["summary"]["total_records"], 0)
 
     def test_demo_endpoint_runs_ravi_story(self):
@@ -227,6 +235,7 @@ class WebFrontendTests(unittest.TestCase):
             with urllib.request.urlopen(f"http://{host}:{port}/api/state", timeout=5) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             self.assertEqual(data["backend"], "meko")
+            self.assertEqual(data["missing_env"], [])
             self.assertFalse(data["resettable"])
             self.assertIn("Meko is set up", data["status"])
 
